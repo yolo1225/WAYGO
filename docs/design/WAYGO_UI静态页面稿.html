@@ -1,0 +1,182 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="color-scheme" content="light">
+  <meta name="theme-color" content="#20252b">
+  <title>WAYGO · UI 静态页面稿</title>
+  <link rel="stylesheet" href="WAYGO_UI静态页面稿.css">
+</head>
+<body>
+  <header class="waybar" id="top">
+    <div class="waybar-inner">
+      <a class="wordmark" href="#trips"><b aria-hidden="true">↗</b> WAYGO</a>
+      <nav class="main-links" aria-label="主导航">
+        <a href="#trips" aria-current="location">发现</a>
+        <a href="#my-trips">行程</a>
+        <a href="#profile">我的</a>
+      </nav>
+      <a class="user-dot" href="#profile" aria-label="林间晚风的个人资料">林</a>
+      <details class="page-menu"><summary aria-label="页面目录" title="页面目录">☰</summary>
+        <nav class="toc" aria-label="页面稿目录">
+        <a href="#account">账号</a><a href="#trips">行程大厅</a><a href="#detail">详情</a><a href="#publish">发布</a><a href="#my-trips">我的行程</a><a href="#applications">我的申请</a><a href="#messages">私信</a><a href="#group">群聊</a><a href="#notifications">通知</a><a href="#reports">举报</a><a href="#profile">个人资料</a><a href="#system-states">反馈状态</a>
+      </nav>
+      </details>
+    </div>
+  </header>
+  <main class="page">
+    <section class="board discover" id="trips" aria-labelledby="discover-title">
+      <div class="discover-heading">
+        <div><p class="eyebrow"><time datetime="2026-12-18">FRI · DEC 18</time></p><h1 id="discover-title">去杭州东站</h1></div>
+        <a class="add-trip" href="#publish" aria-label="发布行程">＋</a>
+      </div>
+      <div class="station-pair" aria-label="搜索路线">
+        <div><i aria-hidden="true">A</i><span><small>FROM</small><b>浙大 · 紫金港</b></span></div>
+        <div><i aria-hidden="true">B</i><span><small>TO</small><b>杭州东站</b></span></div>
+      </div>
+      <div class="filters"><span class="chip on">今天</span><span class="chip">拼车</span><span class="chip">17:00 前后</span></div>
+      <div class="list-head"><h2>符合条件的行程</h2><span>按时间排序　↕</span></div>
+      <div class="trip-list">
+        <article class="trip-card">
+          <div class="card-top"><span>拼车 · 周五 12月18日</span><span class="badge open">招募中</span></div>
+          <div class="trip-route">
+            <div class="route-dots" aria-hidden="true"><i></i><b></b></div>
+            <div class="route-labels"><div><b>浙江大学 · 紫金港</b><small>文一西路 866 号附近</small></div><div><b>杭州东站</b><small>东广场落客点</small></div></div>
+            <div class="time"><strong>17:00</strong><small>17:30 前出发</small></div>
+          </div>
+          <div class="card-bottom"><span class="host-caption"><i class="avatar sand">周</i>周周 · 邮箱已验证 · 1 人已确认</span><b>2 席 · 约 ¥18 / 人</b></div>
+        </article>
+        <article class="trip-card compact">
+          <div class="card-top"><span>公共交通 · 周五 12月18日</span><time datetime="17:30">17:30</time></div>
+          <div class="next-route"><b>西湖区 · 文三路 → 杭州东站</b><span>还可加入 1 人</span></div>
+        </article>
+      </div>
+      <div class="departure"><div><small>出发窗口</small><strong>17:00—17:30</strong></div><a href="#detail">查看行程　↗</a></div>
+      <details class="extra-trips"><summary>更多行程</summary><article class="trip-card compact"><div class="card-top"><span>周五 · 12月18日</span><span class="badge open">招募中</span></div><div class="compact-route"><b>滨江区</b><span class="route-dash">······</span><b>杭州东站</b><strong>18:00</strong></div><div class="card-bottom"><span>拼车 <i>·</i> 还可加入 3 人</span><span><i class="avatar peach">陈</i> 陈同学</span><b>约 ¥22 <small>/ 人</small></b></div></article></details>
+      <details class="extra-trips"><summary>搜索无结果状态</summary><div class="empty-card"><div class="empty-path"><i></i><b></b><span></span></div><div><span class="state-label">搜索无结果</span><h3>这组条件暂时没有可申请行程</h3><p>保留你刚才选的条件，试着扩大出发时段，或看看前后一天。</p><span class="button primary small">扩大日期范围</span><span class="button outline small">清除筛选</span></div></div></details>
+    </section>
+
+    <section class="board" id="account">
+      <div class="board-title"><div><p class="eyebrow">ACCOUNT</p><h2>账号与资料补全</h2></div><span class="route">/login · /profile/setup</span></div>
+      <div class="auth-frame">
+        <div class="auth-side">
+          <a class="brand brand-light" href="#top"><b class="arrow-mark" aria-hidden="true">↗</b><span><strong>WAYGO</strong><small>维途 · 找到同行的人</small></span></a>
+          <div class="auth-copy"><p class="eyebrow">GO TOGETHER</p><h3>合适的行程，<br>从一次清晰的沟通开始。</h3><p>使用邮箱登录，查看行程并联系同行者。</p></div>
+          <div class="wayline"><span>校园</span><i></i><i></i><b></b><span>目的地</span></div>
+        </div>
+        <div class="auth-main">
+          <div class="auth-card"><div class="auth-tabs"><span class="on">登录</span><span>注册</span></div><h3>欢迎回来</h3><p class="sub">登录后继续查看这条行程</p>
+            <div class="field"><small>邮箱</small><span>name@university.edu</span></div><div class="field"><small>密码</small><span>••••••••••••</span></div>
+            <div class="between"><span>□　记住登录状态</span><a href="#account">忘记密码</a></div><div class="button primary wide">登录并继续</div><p class="auth-foot">首次使用？<a href="#account">创建账号</a></p>
+            <div class="notice"><i></i><span>浏览行程前需完成邮箱验证并设置昵称。学校和学院可以稍后填写。</span></div>
+          </div>
+        </div>
+      </div>
+      <div class="state-grid"><article class="state-card"><span class="state-label">邮箱验证</span><h3>查看邮箱完成验证</h3><p>验证链接已发送至 <b>m••••@mail.com</b></p><a href="#account">重新发送 · 00:28</a></article><article class="state-card"><span class="state-label">资料补全</span><h3>先设置一个昵称</h3><p>这是其他同行者会看到的名字。学校和学院为选填信息。</p><div class="mini-field">昵称　林间晚风</div><span class="button primary small">保存并查看行程</span></article><article class="state-card"><span class="state-label">密码恢复</span><h3>重设你的登录密码</h3><p>验证邮件已发送。打开邮件中的链接后设置新密码。</p><div class="mini-field">新密码　••••••••••</div><span class="button primary small">保存新密码</span></article></div>
+    </section>
+
+    <section class="board" id="detail">
+      <div class="board-title"><div><p class="eyebrow">TRIP DETAIL</p><h2>行程详情与申请入口</h2></div><span class="route">/trips/:id</span></div>
+      <div class="app-frame"><div class="app-content">
+        <div class="mobile-head"><a class="back" href="#trips">← 返回行程</a><span>•••</span></div><div class="detail-title"><div><p class="eyebrow">同行行程 · 杭州</p><h3>去杭州东站，刚好一起</h3></div><span class="badge open">招募中</span></div>
+        <div class="detail-grid"><div class="detail-main"><article class="surface"><div class="date-line"><span class="date-tile">21</span><span><b>12月18日 · 周五</b><small>最晚 17:30 出发</small></span><span class="mode">拼车</span></div><div class="large-route"><div class="route-dots"><i></i><b></b></div><div class="route-labels"><div><small>集合地点</small><b>浙江大学 · 紫金港</b><span>文一西路 866 号附近</span></div><div><small>目的地</small><b>杭州东站</b><span>东广场落客点</span></div></div></div><div class="fact-grid"><div><small>出发安排</small><b>17:00–17:30 均可</b></div><div><small>预计费用</small><b>约 ¥18 / 人</b></div><div><small>行李</small><b>可放 1 个登机箱</b></div></div></article><article class="surface host"><div class="surface-head"><h4>发布者</h4><a href="#profile">查看资料 →</a></div><div class="host-row"><span class="avatar sand large">周</span><div><b>周周</b><span class="verified">邮箱已验证</span><small>浙江大学 · 未核验</small></div><span class="host-age">加入 WAYGO 2 个月</span></div><p>行李不多，可以在校门附近等。上车前会再确认具体位置。</p></article><article class="surface"><h4>补充说明</h4><p>计划 17:00 左右出发。如果路上顺畅，预计 17:45 到站。车内还有一个背包位。</p></article></div>
+          <aside class="detail-aside"><div class="surface join"><div class="seat-head"><div><small>同行名额</small><strong>还可加入 2 人</strong></div><span class="seat-icons"><i></i><i></i><i></i><i class="empty"></i></span></div><div class="seat-line"><i></i><i></i><i></i><i class="empty"></i></div><small>发布者希望再找 3 人 · 已确认 1 人</small><span class="button primary wide">申请加入</span><span class="button outline wide">咨询行程</span><p class="muted">提交申请前，可以先向发布者了解集合安排。</p></div><div class="notice"><i></i><span>邮箱已验证仅说明对方可使用该邮箱。请在确认同行后再交换联系方式。</span></div></aside></div>
+      </div></div>
+    </section>
+
+    <section class="board" id="publish">
+      <div class="board-title"><div><p class="eyebrow">PUBLISH</p><h2>发布行程、草稿与校验</h2></div><span class="route">/trips/new</span></div>
+      <div class="app-frame"><div class="app-content"><div class="mobile-head"><a class="back" href="#my-trips">← 我的行程</a><span class="saved">● 草稿已保存</span></div><div class="content-head"><div><p class="eyebrow">NEW TRIP · DRAFT SAVED</p><h3>发布一段同行</h3><p class="muted">先把出发和目的地写清楚，其他细节之后也能补充。</p></div><span class="saved desktop-only">● 草稿已保存</span></div>
+        <div class="publish-grid"><div class="form-stack"><article class="surface form-block"><div class="form-title"><span>01</span><div><h4>从哪里出发，去哪里</h4><small>写到大家能找到的公共地点即可</small></div></div><div class="fields"><div class="field"><small>出发地点 <em>必填</em></small><b>浙江大学 · 紫金港</b></div><div class="field"><small>目的地 <em>必填</em></small><b>杭州东站</b></div></div><div class="route-summary"><span>浙江大学 · 紫金港</span><b>→</b><span>杭州东站</span></div></article>
+          <article class="surface form-block"><div class="form-title"><span>02</span><div><h4>什么时候出发</h4><small>选一个时间，或告诉同行者可接受的范围</small></div></div><div class="fields"><div class="field"><small>出行日期 <em>必填</em></small><b>2026年12月18日　⌄</b></div><div class="field"><small>时间表达</small><div class="segmented"><i class="selected">大约时间</i><i>时间范围</i><i>最晚到达</i></div></div><div class="field"><small>预计出发 <em>必填</em></small><b>17:00　⌄</b></div><div class="field"><small>出行方式 <em>必填</em></small><b>拼车　⌄</b></div></div></article>
+          <article class="surface form-block"><div class="form-title"><span>03</span><div><h4>同行名额与补充信息</h4><small>发布者不计入招募人数</small></div></div><div class="fields"><div class="field"><small>希望再找几位 <em>必填</em></small><b>2 位　−　　＋</b></div><div class="field"><small>乘客座位</small><b>有车辆时填写　⌄</b></div></div><div class="field textarea"><small>补充说明 <span>选填</span></small><b>可以带一个背包，具体集合点会在出发前确认。</b></div></article><div class="form-error"><b>出发时间还未填写</b><span>选择出发时间后即可预览。当前内容已保存在草稿中。</span></div></div>
+          <aside class="publish-aside"><article class="surface preview"><small class="eyebrow">预览</small><h4>杭州东站</h4><div class="preview-route"><span>浙江大学 · 紫金港</span><i></i><span>杭州东站</span></div><div class="preview-meta"><span>12月18日 · 17:00</span><span>拼车 · 2 个名额</span></div><div class="preview-foot"><span class="avatar green">林</span><span>林间晚风</span><span class="badge draft">草稿</span></div></article><span class="button outline wide">保存草稿</span><span class="button primary wide disabled">预览并确认发布</span><small class="muted">发布后行程才会出现在大厅。发布前会再次检查时间和名额。</small></aside></div></div></div>
+      <div class="state-grid"><article class="state-card"><span class="state-label">我的草稿</span><h3>继续完成未发布的行程</h3><div class="mini-field">浙江大学 · 紫金港 → 杭州东站　12月18日</div><div class="mini-field">西湖区 → 杭州南站　时间待补充</div><span class="button outline small">恢复编辑</span></article><article class="state-card"><span class="state-label">发布确认</span><h3>行程将在发布后进入大厅</h3><p>核对路线、日期、时间和名额。发布后会再次检查时间冲突。</p><span class="button primary small">确认发布行程</span></article></div>
+    </section>
+
+    <section class="board" id="my-trips">
+      <div class="board-title"><div><p class="eyebrow">MY TRIPS</p><h2>我的行程与审核任务</h2></div><span class="route">/my-trips</span></div>
+      <div class="app-frame"><div class="app-content"><div class="mobile-head"><a class="brand" href="#top"><strong>我的行程</strong></a><a href="#publish">＋ 发布</a></div><div class="content-head"><div><p class="eyebrow">YOUR JOURNEYS</p><h3>我的行程</h3></div><span class="button primary small">＋ 发布行程</span></div><div class="tabs"><span class="active">我发布的 <b>2</b></span><span>我加入的 <b>1</b></span><span>历史</span></div>
+        <div class="mytrip-grid"><div class="trip-list"><article class="trip-card highlighted"><div class="card-top"><span>周五 · 12月18日</span><span class="badge review">1 份待审核</span></div><div class="trip-route"><div class="route-dots"><i></i><b></b></div><div class="route-labels"><div><b>浙江大学 · 紫金港</b><small>17:00–17:30 出发</small></div><div><b>杭州东站</b><small>拼车 · 还可加入 2 人</small></div></div><div class="time"><strong>17:00</strong><small>最晚 17:30</small></div></div><div class="card-bottom"><span>你发布的行程</span><a href="#my-trips">管理行程 →</a></div></article><article class="trip-card"><div class="card-top"><span>周六 · 12月19日</span><span class="badge paused">已暂停</span></div><div class="compact-route"><b>西湖区</b><span class="route-dash">······</span><b>杭州南站</b><strong>09:30</strong></div><div class="card-bottom"><span>1 位待审核 · 还可加入 1 人</span><a href="#my-trips">管理行程 →</a></div></article><div class="notice"><i>!</i><span><b>行程已满时，待审核申请仍会保留</b><small>名额释放后，再决定是否接受。</small></span></div></div>
+          <aside class="surface review-box"><div class="surface-head"><div><small class="eyebrow">APPLICATIONS</small><h4>待你审核</h4></div><span class="count">1</span></div><div class="applicant"><span class="avatar blue large">许</span><div><b>许同学</b><small>浙江大学 · 未核验</small><p>可以在东门上车，只有一个双肩包。</p></div><span>›</span></div><div class="match"><i></i>时间无冲突 · 接受后还剩 1 个名额</div><div class="action-row"><span class="button outline">暂不处理</span><span class="button primary">查看申请</span></div></aside></div></div></div>
+      <div class="state-grid"><article class="state-card"><span class="state-label">申请详情 · 待审核</span><h3>许同学申请加入行程</h3><p>浙江大学 · 未核验。申请说明：可以从东门上车，只有一个双肩包。</p><div class="mini-field">时间冲突　未发现 · 接受后还剩 1 个名额</div><span class="button outline small">拒绝申请</span><span class="button primary small">接受并加入</span></article><article class="state-card"><span class="state-label">行程操作</span><h3>招募状态与成员安排</h3><p>暂停后仍可处理已收到的申请。取消行程会结束待审申请和同行安排。</p><span class="button outline small">暂停招募</span><span class="button outline small">取消行程</span></article></div>
+    </section>
+
+    <section class="board" id="applications">
+      <div class="board-title"><div><p class="eyebrow">MY APPLICATIONS</p><h2>我的申请状态</h2></div><span class="route">/my-applications</span></div>
+      <div class="app-frame"><div class="app-content"><div class="mobile-head"><a class="back" href="#my-trips">← 我的</a><span>筛选⌄</span></div><div class="content-head"><div><p class="eyebrow">APPLICATIONS</p><h3>我的申请</h3><p class="muted">每条申请的最新状态都在这里</p></div><span class="chip">全部状态⌄</span></div><div class="application-list">
+        <article class="application-card"><div class="card-top"><span class="badge review">待审核</span><small>今天 10:42 提交</small></div><div class="application-route"><i class="from"></i><div><b>浙江大学 · 紫金港</b><small>周五 17:00 出发</small></div><i class="to"></i><div><b>杭州东站</b><small>拼车 · 约 ¥18 / 人</small></div></div><p class="quote">“可以在东门上车，我带一个双肩包。”</p><div class="card-bottom"><span>发布者 周周</span><a href="#detail">查看行程 →</a></div></article>
+        <article class="application-card"><div class="card-top"><span class="badge accepted">已接受</span><small>昨天 18:20 更新</small></div><div class="application-route"><i class="from"></i><div><b>西湖区 · 文三路</b><small>周六 09:30 出发</small></div><i class="to"></i><div><b>杭州南站</b><small>公共交通 · 还可加入 1 人</small></div></div><div class="card-bottom"><span>同行已确认</span><a href="#detail">查看同行安排 →</a></div></article>
+        <article class="application-card subdued"><div class="card-top"><span class="badge withdrawn">因时间冲突自动撤回</span><small>周二更新</small></div><div class="card-bottom"><span>杭州西站出发 · 12月19日</span><span class="muted">仅显示必要摘要</span></div></article>
+      </div></div></div>
+      <div class="state-grid"><article class="state-card"><span class="state-label">审核结果</span><h3>已拒绝</h3><p>发布者暂时无法接受这份申请。你仍可查看必要行程摘要。</p><span class="badge withdrawn">已拒绝</span></article><article class="state-card"><span class="state-label">行程结束</span><h3>申请已终止</h3><p>行程已过期，当前仅保留申请结果和必要摘要。</p><span class="badge paused">行程结束</span></article></div>
+    </section>
+
+    <section class="board" id="messages">
+      <div class="board-title"><div><p class="eyebrow">MESSAGES</p><h2>私信、未读与额度反馈</h2></div><span class="route">/messages/:conversationId</span></div>
+      <div class="app-frame message-frame">
+        <div class="conversation-list"><div class="conversation-head"><h3>消息</h3><a href="#messages">筛选⌄</a></div><div class="conversation-search">搜索会话</div><div class="conversation active"><i class="avatar sand large">周</i><div><b>周周</b><small>杭州东站 · 周五 17:00</small><p>好的，我会在东门等你。</p></div><time>10:42</time></div><div class="conversation"><i class="avatar peach large">陈</i><div><b>滨江同行小组</b><small>行程群 · 3 位成员</small><p>陈同学：我已到南门</p></div><time>昨天</time></div><div class="conversation"><i class="avatar blue large">许</i><div><b>许同学</b><small>杭州南站 · 周六 09:30</small><p>联系方式请求已同意</p></div><time>周二</time></div></div>
+        <div class="chat"><div class="chat-head"><i class="avatar sand">周</i><div><b>周周</b><small>来自杭州东站行程 · 招募中</small></div><span>•••</span></div><div class="chat-context"><span class="route-mini">● ── ●</span><span>浙江大学 · 紫金港 → 杭州东站</span><a href="#detail">查看行程</a></div><div class="chat-body"><span class="day-label">今天</span><div class="message incoming"><small>周周 · 10:36</small><p>你好，可以从紫金港东门附近上车。你有大件行李吗？</p></div><div class="message outgoing"><small>你 · 10:38</small><p>一个双肩包，放后排就好。</p></div><div class="message incoming"><small>周周 · 10:42</small><p>好的，我会在东门等你。</p></div></div><div class="quota"><i></i><span>未互相关注前，你还可以发送 <b>2</b> 条文字消息。每人各自计数。</span><a href="#messages">了解规则</a></div><div class="compose"><span>输入消息…</span><span class="button primary small">发送</span></div></div>
+      </div><div class="state-grid"><article class="state-card"><span class="state-label">额度已用完</span><h3>你们还没有互相关注</h3><p>双方互相关注后可以继续聊天。你也可以单独申请交换联系方式。</p><span class="button outline small">申请交换联系方式</span></article><article class="state-card"><span class="state-label">联系方式请求</span><h3>等待对方确认</h3><p>请求关联杭州东站同行行程。对方同意后，联系方式仅向你展示。</p><span class="button outline small">撤回请求</span></article><article class="state-card"><span class="state-label">会话已断开</span><h3>消息暂时无法送达</h3><p>网络恢复后会自动重连并同步有权查看的消息。</p><span class="button outline small">重新连接</span></article></div>
+    </section>
+
+    <section class="board" id="group">
+      <div class="board-title"><div><p class="eyebrow">TRIP GROUP</p><h2>行程群聊与只读状态</h2></div><span class="route">/messages/:conversationId</span></div>
+      <div class="app-frame"><div class="app-content group-view"><div class="mobile-head"><a class="back" href="#messages">← 消息</a><span>•••</span></div><div class="group-head"><span class="group-mark">行</span><div><h3>周五 · 杭州东站</h3><small>周周、林间晚风、陈同学 · 3 位成员</small></div><a href="#detail">行程详情 →</a></div><div class="cancel-note"><b>行程已取消</b><span>聊天已设为只读。你仍可查看有权限阅读的历史消息。</span></div><div class="group-messages"><div class="system-msg">周周创建了行程群聊</div><div class="group-message"><i class="avatar sand">周</i><div><small>周周 · 09:20</small><p>大家好，周五在紫金港东门集合，具体位置我出发前再发。</p></div></div><div class="group-message mine"><i class="avatar green">林</i><div><small>林间晚风 · 09:32</small><p>收到，我会提前几分钟到。</p></div></div><div class="system-msg">陈同学加入了行程</div><div class="group-message"><i class="avatar peach">陈</i><div><small>陈同学 · 09:41</small><p>我也从东门上车，带一个小行李箱。</p></div></div></div><div class="readonly"><span>行程取消后无法继续发送消息</span><span class="badge paused">只读</span></div></div></div>
+    </section>
+
+    <section class="board" id="notifications">
+      <div class="board-title"><div><p class="eyebrow">NOTIFICATIONS</p><h2>通知与状态更新</h2></div><span class="route">/notifications</span></div>
+      <div class="app-frame"><div class="app-content"><div class="mobile-head"><a class="brand" href="#top"><strong>通知</strong></a><a href="#notifications">全部已读</a></div><div class="content-head"><div><p class="eyebrow">UPDATES</p><h3>通知</h3></div><a href="#notifications">全部标为已读</a></div><div class="tabs"><span class="active">全部</span><span>行程</span><span>申请</span><span>账号</span></div><small class="date-label">今天</small><article class="notification unread-row"><i class="symbol success">✓</i><div><p><b>申请已接受</b><time>10:42</time></p><span>周周接受了你加入「浙江大学 → 杭州东站」的申请。</span><small>周五 · 17:00 出发 · 查看同行安排</small></div><i class="unread"></i></article><article class="notification unread-row"><i class="symbol amber">○</i><div><p><b>收到新的同行申请</b><time>09:18</time></p><span>许同学申请加入你发布的「紫金港 → 杭州东站」。</span><small>还可加入 2 人 · 处理申请</small></div><i class="unread"></i></article><small class="date-label">昨天 · 12月17日</small><article class="notification"><i class="symbol neutral">↗</i><div><p><b>行程时间已更新</b><time>18:05</time></p><span>「文三路 → 杭州南站」的出发时间调整为 09:30。</span><small>你仍是已确认成员 · 查看最新安排</small></div></article><small class="date-label">12月16日</small><article class="notification"><i class="symbol neutral">i</i><div><p><b>举报状态已更新</b><time>12月16日 14:30</time></p><span>案件 WG-261216-08 已进入处理中。</span><small>查看本人举报进度</small></div></article></div></div>
+    </section>
+
+    <section class="board" id="reports">
+      <div class="board-title"><div><p class="eyebrow">HELP & SAFETY</p><h2>我的举报与处理进度</h2></div><span class="route">/my-reports</span></div>
+      <div class="app-frame"><div class="app-content"><div class="mobile-head"><a class="back" href="#profile">← 我的</a><span>举报与反馈</span></div><div class="content-head"><div><p class="eyebrow">HELP & SAFETY</p><h3>举报与反馈</h3><p class="muted">我们会谨慎处理你提交的信息。</p></div><span class="button outline small">＋ 新建举报</span></div><div class="report-grid"><div class="report-list"><h4>我的举报</h4><article class="report-item"><i class="processing"></i><div><div><b>行程信息与实际不符</b><span class="badge review">处理中</span></div><p>行程 · 杭州东站 · WG-261216-08</p><small>提交于 12月16日 14:12</small></div></article><article class="report-item"><i class="closed"></i><div><div><b>不当私信内容</b><span class="badge accepted">已关闭</span></div><p>私信 · WG-261215-03</p><small>处理结果已更新 · 12月16日</small></div></article><article class="report-item"><i class="pending"></i><div><div><b>补充安全反馈</b><span class="badge paused">待处理</span></div><p>账号 · WG-261212-02</p><small>提交于 12月12日 09:40</small></div></article></div><article class="surface case"><small class="eyebrow">CASE WG-261216-08</small><div class="surface-head"><h4>行程信息与实际不符</h4><span class="badge review">处理中</span></div><p class="muted">提交时间　2026年12月16日 14:12</p><div class="case-step done"><i></i><div><b>已收到举报</b><small>我们已创建案件并开始核查。</small></div></div><div class="case-step current"><i></i><div><b>处理中</b><small>审核人员正在查看你提供的信息。</small></div></div><div class="case-step"><i></i><div><b>处理完成</b><small>结果会在这里更新，并通过站内通知告知你。</small></div></div><div class="privacy-note">你只能查看本人举报状态和公开处理结果。此页面不展示管理员内部备注或他人信息。</div></article></div></div></div>
+      <div class="state-grid"><article class="state-card"><span class="state-label">提交举报</span><h3>告诉我们发生了什么</h3><p>选择举报对象和原因，补充必要说明。只提交处理所需的信息。</p><div class="mini-field">举报对象　当前行程 · 杭州东站</div><div class="mini-field">举报原因　行程信息与实际不符</div><div class="mini-field">补充说明　请描述具体情况</div><span class="button primary small">提交举报</span></article><article class="state-card"><span class="state-label">举报已受理</span><h3>已生成案件编号</h3><p>WG-261216-08。你可以在「我的举报」查看公开处理进度。</p><span class="button outline small">查看处理进度</span></article></div>
+    </section>
+
+    <section class="board" id="profile">
+      <div class="board-title"><div><p class="eyebrow">PROFILE</p><h2>个人资料与隐私</h2></div><span class="route">/profile</span></div>
+      <div class="app-frame"><div class="app-content"><div class="mobile-head"><a class="brand" href="#top"><strong>个人资料</strong></a><span>•••</span></div><div class="content-head"><div><p class="eyebrow">YOUR PROFILE</p><h3>个人资料</h3></div><span class="button outline small">编辑资料</span></div><section class="surface profile-hero"><span class="avatar green profile-avatar">林</span><div><h4>林间晚风</h4><p class="muted">邮箱已验证 · 加入 WAYGO 2 个月</p><div class="profile-tags"><span>出发偏好：时间灵活</span><span>公开资料</span></div></div></section><div class="profile-grid"><section class="surface profile-block"><div class="surface-head"><h4>基础资料</h4><a href="#profile">编辑</a></div><dl><div><dt>昵称</dt><dd>林间晚风</dd></div><div><dt>学校</dt><dd>浙江大学 <span class="unverified">未核验</span></dd></div><div><dt>学院</dt><dd>未填写 <span class="muted">选填</span></dd></div><div><dt>性别</dt><dd>未公开</dd></div></dl></section><section class="surface profile-block"><div class="surface-head"><h4>账号与隐私</h4><a href="#profile">管理</a></div><dl><div><dt>登录邮箱</dt><dd>l•••••@mail.com <span class="verified">已验证</span></dd></div><div><dt>资料可见范围</dt><dd>仅展示主动填写的信息</dd></div><div><dt>联系方式</dt><dd>双方确认后交换</dd></div></dl><div class="privacy-note">学校和学院由本人填写，WAYGO 尚未提供校园身份核验。</div></section></div><div class="profile-links"><a href="#profile">账号安全</a><a href="#profile">隐私与安全</a><a href="#top">退出登录</a></div></div></div>
+    </section>
+    <section class="board" id="system-states">
+      <div class="board-title"><div><p class="eyebrow">FEEDBACK STATES</p><h2>加载、错误与权限反馈</h2></div><span class="route">SHARED STATES</span></div>
+      <div class="state-grid"><article class="state-card"><span class="state-label">列表加载中</span><h3>正在查找同行行程</h3><p>保留页面结构，以简洁骨架呈现路线与时间信息。</p><div class="skeleton"><i></i><i></i><i></i></div></article><article class="state-card error-state"><span class="state-label">提交失败</span><h3>行程暂时没有发布</h3><p>已保留你填写的内容。检查网络后可以重试。</p><span class="button outline small">重新尝试</span></article><article class="state-card"><span class="state-label">权限变化</span><h3>你暂时无法查看这条行程</h3><p>页面内容已清除。返回行程大厅继续查找可申请的行程。</p><span class="button primary small">返回行程大厅</span></article><article class="state-card"><span class="state-label">离线</span><h3>网络连接中断</h3><p>已保存的草稿仍可查看。恢复连接后会重新同步行程与消息。</p><span class="button outline small">检查连接</span></article></div>
+    </section>
+    <footer class="footer"><span>WAYGO · 维途</span><span>城市导视方向 · 普通用户 V1</span><a href="#top">回到顶部 ↑</a></footer>
+  </main>
+<script>
+  const menu = document.querySelector('.page-menu');
+  menu.addEventListener('click', event => {
+    if (event.target.closest('a')) menu.open = false;
+  });
+  document.addEventListener('click', event => {
+    if (!menu.contains(event.target)) menu.open = false;
+  });
+  document.addEventListener('keydown', event => {
+    if (event.key === 'Escape' && menu.open) {
+      menu.open = false;
+      menu.querySelector('summary').focus();
+    }
+  });
+
+  const boards = [...document.querySelectorAll('.board')];
+  const mainLinks = document.querySelectorAll('.main-links a');
+  const tripPages = ['publish', 'my-trips', 'applications', 'group'];
+  const personalPages = ['profile', 'messages', 'notifications', 'reports', 'account'];
+  function syncNavigation() {
+    const current = boards.filter(board => board.getBoundingClientRect().top <= 100).pop() || boards[0];
+    const tab = tripPages.includes(current.id) ? 'my-trips'
+      : personalPages.includes(current.id) ? 'profile' : 'trips';
+    for (const link of mainLinks) {
+      if (link.hash === '#' + tab) link.setAttribute('aria-current', 'location');
+      else link.removeAttribute('aria-current');
+    }
+  }
+  window.addEventListener('scroll', syncNavigation, { passive: true });
+  window.addEventListener('pageshow', syncNavigation);
+</script>
+</body>
+</html>
