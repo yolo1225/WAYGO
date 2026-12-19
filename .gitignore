@@ -1,0 +1,28 @@
+# Java / Maven
+target/
+**/target/
+.m2/
+*.class
+
+# Node / Vite
+node_modules/
+dist/
+coverage/
+.vite/
+
+# IDE and OS
+.idea/
+.vscode/
+*.iml
+.DS_Store
+Thumbs.db
+
+# Local secrets and environment files
+.env
+.env.*
+!.env.example
+
+# Test reports and local database volumes
+test-results/
+playwright-report/
+.data/

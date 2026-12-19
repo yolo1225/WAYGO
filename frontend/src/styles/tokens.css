@@ -1,0 +1,47 @@
+:root {
+  font-family: Inter, -apple-system, BlinkMacSystemFont, "Segoe UI", "PingFang SC", "Microsoft YaHei", sans-serif;
+  color: #20252b;
+  background: #f2f4f6;
+  font-synthesis: none;
+  text-rendering: optimizeLegibility;
+  --waygo-primary: #3454e6;
+  --waygo-primary-deep: #243a9b;
+  --waygo-primary-container: #e6ebff;
+  --waygo-highlight: #d8f650;
+  --waygo-canvas: #f2f4f6;
+  --waygo-surface: #fff;
+  --waygo-ink: #20252b;
+  --waygo-muted: #5a6871;
+  --waygo-outline: #d8dee2;
+  --waygo-outline-strong: #aebac0;
+  --waygo-error: #b3261e;
+  --waygo-success: #2e6b46;
+}
+
+* { box-sizing: border-box; }
+body { min-width: 320px; margin: 0; }
+a { color: inherit; }
+button, input, textarea, select { font: inherit; }
+:focus-visible { outline: 3px solid var(--waygo-primary); outline-offset: 3px; }
+
+.topbar {
+  position: sticky; z-index: 10; top: 0; display: flex; align-items: center; justify-content: space-between;
+  height: 50px; padding: 0 14px; color: white; background: var(--waygo-ink);
+}
+.brand { display: inline-flex; align-items: center; gap: 8px; color: white; font-size: 15px; font-weight: 800; letter-spacing: .06em; text-decoration: none; }
+.brand-mark { display: grid; width: 25px; height: 25px; place-items: center; color: var(--waygo-ink); background: var(--waygo-highlight); border-radius: 50%; font-size: 19px; }
+.main-nav { display: flex; align-items: center; gap: 4px; }
+.main-nav a { padding: 7px 11px; color: white; border-radius: 99px; font-size: 14px; text-decoration: none; }
+.main-nav a.router-link-active { color: var(--waygo-ink); background: var(--waygo-highlight); }
+.page-placeholder { max-width: 632px; margin: 0 auto; padding: 30px 14px; }
+.page-placeholder h1 { margin: 4px 0 10px; font-size: clamp(24px, 5vw, 32px); }
+.page-placeholder p { color: var(--waygo-muted); line-height: 1.6; }
+.page-placeholder .eyebrow { color: var(--waygo-primary); font-size: 12px; font-weight: 700; letter-spacing: .08em; }
+
+@media (min-width: 600px) {
+  .topbar { height: 60px; padding: 0 24px; }
+  .page-placeholder { padding: 40px 24px; }
+}
+@media (min-width: 1104px) {
+  .topbar { padding-right: max(24px, calc((100vw - 1056px) / 2)); padding-left: max(24px, calc((100vw - 1056px) / 2)); }
+}
