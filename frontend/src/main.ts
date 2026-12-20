@@ -6,6 +6,7 @@ import 'vant/lib/index.css'
 import './styles/tokens.css'
 import App from './App.vue'
 import { routes } from './router/routes'
+import { useSessionStore } from './stores/session'
 
 const router = createRouter({
   history: createWebHistory(),
@@ -13,8 +14,33 @@ const router = createRouter({
   scrollBehavior: () => ({ top: 0 }),
 })
 
-// 账号模块接入前只开放访客入口，保留站内目标供登录后恢复。
-router.beforeEach(to => to.meta.guest ? true : { path: '/login', query: { redirect: to.fullPath } })
+const app = createApp(App)
+const pinia = createPinia()
+app.use(pinia).use(router).use(Vant)
 
-createApp(App).use(createPinia()).use(router).use(Vant).mount('#app')
+const storedRedirect = localStorage.getItem('waygo.redirect')
+router.beforeEach(async to => {
+  const session = useSessionStore(pinia)
+  if (!session.ready) await session.load()
+  const isGuest = Boolean(to.meta.guest)
+  const profilePage = to.path.startsWith('/profile')
+  if (!isGuest && !session.profile) {
+    const target = to.fullPath
+    localStorage.setItem('waygo.redirect', target)
+    return { path: '/login', query: { redirect: target } }
+  }
+  if (session.profile && !session.profile.emailVerified && !['/verify-email', '/login'].includes(to.path)) return { path: '/verify-email', query: to.query }
+  if (session.profile?.emailVerified && !session.profile.profileComplete && !profilePage && !['/verify-email', '/login'].includes(to.path)) return { path: '/profile/setup', query: to.query }
+  if (isGuest && session.profile && to.path === '/login') return { path: session.profile.emailVerified && session.profile.profileComplete ? (typeof to.query.redirect === 'string' ? to.query.redirect : '/trips') : session.profile.emailVerified ? '/profile/setup' : '/verify-email' }
+  if (to.query.redirect && typeof to.query.redirect === 'string') localStorage.setItem('waygo.redirect', to.query.redirect)
+  if (to.path === '/verify-email' && !to.query.redirect && storedRedirect) return { path: to.path, query: { ...to.query, redirect: storedRedirect } }
+  if (to.path === '/profile/setup' && !to.query.redirect && storedRedirect) return { path: to.path, query: { redirect: storedRedirect } }
+  return true
+})
+
+router.afterEach(to => {
+  if (to.path === '/trips' && to.query.redirect === undefined) localStorage.removeItem('waygo.redirect')
+})
+
+app.mount('#app')
 

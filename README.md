@@ -14,12 +14,16 @@
 
 在 Windows 仓库根目录使用 PowerShell，准备 Docker Desktop（Linux 容器）、JDK 21、Maven 3.9.12 和 Node 22.22.0。
 
-1. 运行 `.\dev.ps1 backend`。脚本启动 Docker MySQL 8.4，等待健康检查通过，再在本机运行 Spring Boot 和 Flyway。
+1. 运行 `./dev.ps1 backend`。脚本启动 Docker MySQL 8.4 与 Mailpit，等待健康检查通过，再在本机运行 Spring Boot 和 Flyway。
 2. 在另一个终端运行 `cd frontend; npm ci; npm run dev`，打开 http://localhost:5173 。
 3. 后端健康检查使用 http://127.0.0.1:8080/actuator/health 。前后端分别按 Ctrl+C 停止，然后运行 `.\dev.ps1 stop` 停止数据库并保留数据卷。
 
 单独启动数据库用 `.\dev.ps1 start`。首次启动自动生成 Git 忽略的 `.env`，请保留其中的随机密码。数据库只监听本机，端口冲突时修改 `.env` 中的 WAYGO_DB_PORT 后重启。已初始化的数据卷不会随文件修改自动更新密码。
 `.mvn/settings.xml` 将 Maven 仓库指向腾讯云公共镜像，`.mvn/maven.config` 将下载缓存放入仓库忽略的 `.m2/repository`。
+
+## Issue #1 验收环境
+
+在 PowerShell 运行 `./dev.ps1 backend-issue1`，启动独立 Docker MySQL、Mailpit 和本机 Spring Boot。验收邮件可在 http://localhost:8026 查看，开发 SMTP 使用本机 1026 端口。另开终端运行 `cd frontend; npm run dev`，再执行 `& ./.cursor/skills/verify-waygo/run.ps1 issue1`。测试邮件仅发至 Mailpit。邮件令牌使用保存在本机 `.env` 的随机 AES 密钥加密。运行 `./dev.ps1 stop` 停止验收容器。
 
 ## 目录
 
@@ -48,8 +52,4 @@ docs/                    已确认的需求、设计与研发规范
 - 前端 `cd frontend; npm ci; npm run lint; npm run build`
 - MySQL 集成测试使用 Testcontainers，需要本机 Docker 可用
 
-前端使用 npmmirror。默认进入登录占位页，受保护路由保留站内目标并跳转登录。账号、授权及业务接口尚未接入。/api/v1/health 仅报告进程存活，数据库状态查看 /actuator/health。
-
-当前骨架建立工程边界、可运行的健康检查、路由占位与质量门禁。业务页面、接口和流程将按已确认设计逐步实现。
-
-
+前端使用 npmmirror。注册、邮箱验证、登录、找回密码、资料设置、头像和公开资料均接入真实 API。受保护路由保留站内目标并由服务端检查邮箱与昵称准入。行程大厅读取真实列表接口并展示空状态，真实行程数据与详情随 Issue #2 实现。/api/v1/health 仅报告进程存活，数据库状态查看 /actuator/health。

@@ -13,10 +13,29 @@ spring:
     validate-migration-naming: true
   jackson:
     time-zone: UTC
+  mail:
+    host: ${WAYGO_MAIL_HOST:127.0.0.1}
+    port: ${WAYGO_MAIL_PORT:1026}
+    properties:
+      "[mail.smtp.connectiontimeout]": 5000
+      "[mail.smtp.timeout]": 3000
+      "[mail.smtp.writetimeout]": 5000
 
 server:
   port: ${WAYGO_SERVER_PORT:8080}
   address: ${WAYGO_BIND_ADDRESS:127.0.0.1}
+  servlet:
+    session:
+      cookie:
+        secure: ${WAYGO_COOKIE_SECURE:true}
+  forward-headers-strategy: framework
+
+waygo:
+  public-url: ${WAYGO_PUBLIC_URL:http://localhost:5173}
+  cookie-secure: ${WAYGO_COOKIE_SECURE:true}
+  token-encryption-key: ${WAYGO_TOKEN_ENCRYPTION_KEY:}
+  avatar-directory: ${WAYGO_AVATAR_DIRECTORY:.data/avatars}
+  reset-request-limit: ${WAYGO_RESET_REQUEST_LIMIT:5}
 
 management:
   endpoints:

@@ -16,6 +16,16 @@ services:
       timeout: 3s
       retries: 20
 
+  mailpit:
+    image: axllent/mailpit:v1.27
+    profiles: [issue1]
+    ports:
+      - "127.0.0.1:${WAYGO_ISSUE1_SMTP_PORT:-1026}:1025"
+      - "127.0.0.1:${WAYGO_ISSUE1_MAIL_PORT:-8026}:8025"
+    environment:
+      MP_SMTP_AUTH_ACCEPT_ANY: 1
+      MP_SMTP_AUTH_ALLOW_INSECURE: 1
+
 volumes:
   mysql_data:
 

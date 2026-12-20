@@ -1,0 +1,30 @@
+﻿param([ValidateSet('doctor','login feedback','registration navigation','protected navigation','issue1','all')][string]$Journey = 'all')
+$ErrorActionPreference = 'Stop'
+$repo = (Resolve-Path (Join-Path $PSScriptRoot '../../..')).Path
+$env:WAYGO_VERIFY_OUTPUT = Join-Path $repo "target/waygo-verification/$([guid]::NewGuid())"
+Write-Host "Evidence directory: $env:WAYGO_VERIFY_OUTPUT"
+$cli = Join-Path $PSScriptRoot 'node_modules/@playwright/test/cli.js'
+$config = Join-Path $PSScriptRoot 'playwright.config.mjs'
+if (!(Test-Path -LiteralPath $cli)) { throw 'Run npm ci in the verification skill directory first.' }
+if ($env:OS -eq 'Windows_NT') {
+    $env:TEMP = Join-Path $env:LOCALAPPDATA 'Temp'
+    $env:TMP = $env:TEMP
+}
+$testArgs = @('test', '--config', $config)
+if ($Journey -eq 'issue1') {
+    $target = if ($env:WAYGO_ISSUE1_API) { $env:WAYGO_ISSUE1_API } else { 'http://localhost:8080' }
+    $uri = [uri]$target
+    if (!$uri.IsAbsoluteUri -or $uri.Scheme -notin @('http', 'https') -or
+        $uri.Host -notin @('localhost', '127.0.0.1', '[::1]') -or
+        $uri.AbsolutePath -ne '/' -or $uri.UserInfo -or $uri.Query -or $uri.Fragment) {
+        throw 'WAYGO_ISSUE1_API must be a local HTTP(S) origin.'
+    }
+    $env:WAYGO_API_TARGET = $uri.GetLeftPart([System.UriPartial]::Authority)
+    $testArgs += 'issue1.spec.mjs'
+} else {
+    $testArgs += 'journeys.spec.mjs'
+    if ($Journey -ne 'all') { $testArgs += @('--grep', $Journey) }
+}
+& node $cli @testArgs
+exit $LASTEXITCODE
+

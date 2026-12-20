@@ -50,6 +50,14 @@ class MigrationIT {
             .isOne();
         assertThat(jdbc.queryForObject("select count(*) from user_account", Integer.class))
             .isEqualTo(upgrade ? 1 : 0);
+        assertThat(jdbc.queryForObject("select count(*) from mail_task", Integer.class)).isZero();
+        assertThat(
+                jdbc.queryForObject(
+                    "select count(*) from information_schema.columns where table_schema=database() and table_name='mail_task' and column_name='recipient_email'",
+                    Integer.class))
+            .isOne();
+        assertThat(jdbc.queryForObject("select count(*) from user_profile", Integer.class))
+            .isEqualTo(upgrade ? 1 : 0);
       }
     }
   }

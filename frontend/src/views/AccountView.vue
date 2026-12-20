@@ -1,0 +1,163 @@
+<script setup>
+import { onMounted, ref } from 'vue'
+import { RouterLink, useRoute, useRouter } from 'vue-router'
+import { apiClient } from '../api/client'
+import { useSessionStore } from '../stores/session'
+
+const route = useRoute()
+const router = useRouter()
+const session = useSessionStore()
+const email = ref('')
+const password = ref('')
+const newPassword = ref('')
+const nickname = ref('')
+const school = ref('')
+const college = ref('')
+const gender = ref('')
+const status = ref('')
+const error = ref('')
+const busy = ref(false)
+const path = () => route.path
+const pageTitle = () => ({ '/login': '登录', '/register': '注册', '/verify-email': '验证邮箱', '/reset-password': '重设密码', '/forgot-password': '找回密码', '/profile/setup': '设置你的资料', '/profile': '个人资料', '/profile/edit': '编辑个人资料' }[path()] ?? 'WAYGO')
+
+function redirectTarget() {
+  const value = typeof route.query.redirect === 'string' ? route.query.redirect : '/trips'
+  return value.startsWith('/') && !value.startsWith('//') ? value : '/trips'
+}
+
+function message(reason) {
+  const response = reason?.response
+  return response?.data?.message ?? '请求失败，请稍后重试。'
+}
+
+async function submit() {
+  busy.value = true
+  error.value = ''
+  status.value = ''
+  try {
+    if (path() === '/register') {
+      await apiClient.post('/auth/register', { email: email.value, password: password.value })
+      status.value = '如果该邮箱尚未注册，验证邮件已发送。请打开邮件中的链接完成验证。'
+    } else if (path() === '/login') {
+      await apiClient.post('/auth/login', { email: email.value, password: password.value })
+      const current = await session.refresh()
+      await router.replace(!current.emailVerified ? '/verify-email' : !current.profileComplete ? { path: '/profile/setup', query: route.query } : redirectTarget())
+    } else if (path() === '/verify-email') {
+      const token = typeof route.query.token === 'string' ? route.query.token : ''
+      if (!token) throw new Error('链接中缺少验证令牌。')
+      await apiClient.post('/auth/verify', { token })
+      status.value = '邮箱验证成功。请登录并设置昵称。'
+      await session.load()
+      if (session.profile) await router.replace({ path: '/profile/setup', query: route.query })
+    } else if (path() === '/forgot-password') {
+      await apiClient.post('/auth/password/reset-request', { email: email.value })
+      status.value = '如果该邮箱已注册，重设密码邮件已发送。'
+    } else if (path() === '/reset-password') {
+      const token = typeof route.query.token === 'string' ? route.query.token : ''
+      if (!token) throw new Error('链接中缺少重设密码令牌。')
+      await apiClient.post('/auth/password/reset', { token, newPassword: newPassword.value })
+      session.clear()
+      status.value = '密码已更新，请使用新密码登录。'
+      await router.replace('/login')
+    } else {
+      const payload = { nickname: nickname.value.trim(), school: school.value.trim() || null, college: college.value.trim() || null, gender: gender.value || null }
+      await apiClient.patch('/me/profile', payload)
+      await session.refresh()
+      status.value = '资料已保存。'
+      await router.replace(redirectTarget())
+    }
+  } catch (reason) {
+    error.value = reason instanceof Error && !('response' in reason) ? reason.message : message(reason)
+  } finally {
+    busy.value = false
+  }
+}
+
+async function logout() {
+  try {
+    await apiClient.post('/auth/logout')
+    session.clear()
+    await router.replace('/login')
+  } catch (reason) {
+    error.value = message(reason)
+  }
+}
+
+async function upload(event) {
+  const file = event.target.files?.[0]
+  if (!file) return
+  const data = new globalThis.FormData()
+  data.append('file', file)
+  try {
+    await apiClient.put('/me/avatar', data)
+    await session.refresh()
+    status.value = '头像已更新。'
+  } catch (reason) {
+    error.value = message(reason)
+  }
+}
+
+onMounted(async () => {
+  if (path().startsWith('/profile')) {
+    if (!session.ready) await session.load()
+    if (session.profile) {
+      nickname.value = session.profile.nickname ?? ''
+      school.value = session.profile.school ?? ''
+      college.value = session.profile.college ?? ''
+      gender.value = session.profile.gender ?? ''
+    }
+  }
+})
+</script>
+
+<template>
+  <section class="workspace-page auth-page">
+    <article class="auth-card">
+      <p class="eyebrow">WAYGO · 维途</p>
+      <h1>{{ pageTitle() }}</h1>
+      <p class="lede">让每一次出发，都有人同行。</p>
+      <form v-if="['/login', '/register'].includes(path())" @submit.prevent="submit">
+        <label>邮箱<input v-model="email" autocomplete="email" type="email" required maxlength="254" /></label>
+        <label>密码<input v-model="password" :autocomplete="path() === '/login' ? 'current-password' : 'new-password'" type="password" minlength="8" maxlength="72" required /></label>
+        <button class="primary-btn" :disabled="busy">{{ busy ? '请稍候…' : path() === '/login' ? '登录并继续' : '继续' }}</button>
+      </form>
+      <form v-else-if="path() === '/forgot-password'" @submit.prevent="submit">
+        <label>邮箱<input v-model="email" autocomplete="email" type="email" required maxlength="254" /></label>
+        <button class="primary-btn" :disabled="busy">发送重设邮件</button>
+      </form>
+      <form v-else-if="path() === '/reset-password'" @submit.prevent="submit">
+        <label>新密码<input v-model="newPassword" autocomplete="new-password" type="password" minlength="8" maxlength="72" required /></label>
+        <button class="primary-btn" :disabled="busy">保存新密码</button>
+      </form>
+      <form v-else-if="path() === '/verify-email'" @submit.prevent="submit">
+        <p class="lede">确认验证后即可设置昵称并继续。</p>
+        <button class="primary-btn" :disabled="busy">确认验证邮箱</button>
+      </form>
+      <template v-else>
+        <div v-if="session.profile" class="profile-summary">
+          <h2>{{ session.profile.nickname }}</h2>
+          <p>{{ session.profile.email }} · {{ session.profile.emailVerified ? '邮箱已验证' : '邮箱未验证' }}</p>
+        </div>
+        <form @submit.prevent="submit">
+          <label>昵称<input v-model="nickname" autocomplete="nickname" maxlength="50" required /></label>
+          <label>学校（选填）<input v-model="school" maxlength="120" /></label>
+          <label>学院（选填）<input v-model="college" maxlength="120" /></label>
+          <label>性别（选填）<select v-model="gender"><option value="">未公开</option><option value="MALE">男</option><option value="FEMALE">女</option><option value="NON_BINARY">非二元</option><option value="OTHER">其他</option></select></label>
+          <p v-if="school || college" class="lede">学校和学院为自行填写信息，尚未核验。</p>
+          <button class="primary-btn" :disabled="busy">保存资料</button>
+        </form>
+        <label class="file-picker">更新头像<input type="file" accept="image/png,image/jpeg" @change="upload" /></label>
+        <RouterLink v-if="path() === '/profile' && session.profile" :to="`/users/${session.profile.userId}/profile`">查看公开资料</RouterLink>
+        <button v-if="path() === '/profile'" class="secondary-btn" @click="logout">退出登录</button>
+      </template>
+      <p v-if="status" class="success" role="status">{{ status }}</p>
+      <p v-if="error" class="form-error" role="alert">{{ error }}</p>
+      <nav class="auth-links">
+        <RouterLink v-if="path() === '/login'" :to="{ path: '/register', query: route.query }">还没有账号？注册</RouterLink>
+        <RouterLink v-if="path() === '/login'" to="/forgot-password">忘记密码？</RouterLink>
+        <RouterLink v-if="path() === '/register'" to="/login">已有账号？登录</RouterLink>
+        <RouterLink v-if="['/verify-email', '/reset-password'].includes(path())" to="/login">前往登录</RouterLink>
+      </nav>
+    </article>
+  </section>
+</template>
