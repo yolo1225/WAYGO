@@ -1,6 +1,6 @@
 import { defineStore } from 'pinia'
 import { ref } from 'vue'
-import { apiClient } from '../api/client'
+import { apiClient, clearCsrfToken } from '../api/client'
 
 export interface Profile {
   userId: string
@@ -12,6 +12,15 @@ export interface Profile {
   email: string
   emailVerified: boolean
   profileComplete: boolean
+}
+
+export function clearWaygoStorage() {
+  for (const storage of [localStorage, sessionStorage]) {
+    for (let i = storage.length - 1; i >= 0; i--) {
+      const key = storage.key(i)
+      if (key?.startsWith('waygo.')) storage.removeItem(key)
+    }
+  }
 }
 
 export const useSessionStore = defineStore('session', () => {
@@ -39,6 +48,8 @@ export const useSessionStore = defineStore('session', () => {
   function clear() {
     profile.value = null
     ready.value = true
+    clearCsrfToken()
+    clearWaygoStorage()
   }
 
   return { profile, ready, load, refresh, clear }

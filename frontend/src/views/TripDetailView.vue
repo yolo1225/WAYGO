@@ -1,27 +1,410 @@
-<script setup>
-import { onMounted, ref } from 'vue'
-import { useRoute } from 'vue-router'
+<script setup lang="ts">
+import { computed, ref, watch } from 'vue'
+import { useRoute, useRouter } from 'vue-router'
 import { apiClient } from '../api/client'
-
+import { dateLabel, timeLabel, travelModes, tripStatus } from '../api/types'
+import type { Trip } from '../api/types'
+import { useSessionStore } from '../stores/session'
+import { apiError } from '../composables/useCollection'
+import FeedbackState from '../components/FeedbackState.vue'
+import ConfirmDialog from '../components/ConfirmDialog.vue'
+import TripContacts from '../components/TripContacts.vue'
+import SlidePanel from '../components/SlidePanel.vue'
 const route = useRoute()
-const trip = ref(null)
+const router = useRouter()
+const backToTrips = (() => {
+  try { return { path: '/trips', query: JSON.parse(localStorage.getItem('waygo.trips.query') || '{}') } } catch { return { path: '/trips' } }
+})()
+const session = useSessionStore()
+const trip = ref<Trip | null>(null)
+const loading = ref(true)
 const error = ref('')
-
-onMounted(async () => {
+const actionError = ref('')
+const status = ref('')
+const busy = ref(false)
+const action = ref('')
+const moreOpen = ref(false)
+const note = ref('')
+let generation = 0
+let operationKey = ''
+const owner = computed(() => trip.value?.owner?.userId === session.profile?.userId)
+const active = computed(() => trip.value && (!trip.value.status || trip.value.status === 'ACTIVE'))
+async function load() {
+  const current = ++generation
+  trip.value = null; loading.value = true; error.value = ''; status.value = ''; action.value = ''
+  try { const response = await apiClient.get<Trip>(`/trips/${encodeURIComponent(String(route.params.id))}`); if (current === generation) trip.value = response.data }
+  catch (reason) { if (current === generation) error.value = (reason as {response?: {status?: number}}).response?.status === 404 ? '这条行程当前不可见或已不存在。' : apiError(reason) }
+  finally { if (current === generation) loading.value = false }
+}
+watch(() => route.params.id, load, { immediate: true })
+function confirm(kind: string) { actionError.value = ''; operationKey = globalThis.crypto.randomUUID(); action.value = kind }
+async function execute() {
+  if (!trip.value || busy.value) return
+  busy.value = true; actionError.value = ''
   try {
-    const response = await apiClient.get(`/trips/${encodeURIComponent(String(route.params.id))}`)
-    trip.value = response.data
-  } catch (reason) {
-    const response = reason?.response
-    error.value = response?.data?.code === 'NOT_FOUND' ? '这条行程当前不可见或已不存在。' : '暂时无法载入行程。'
-  }
-})
+    const id = trip.value.tripId
+    if (action.value === 'apply') {
+      await apiClient.post(`/trips/${id}/applications`, { note: note.value }, { headers: { 'Idempotency-Key': operationKey } })
+      status.value = '申请已提交，可前往「我的申请」查看审核状态。'
+    } else {
+      await apiClient.post(`/trips/${id}/${action.value}`, action.value === 'cancel' ? { confirmed: true } : undefined, { headers: { 'Idempotency-Key': operationKey } })
+      await load()
+      status.value = '行程状态已更新。'
+    }
+    action.value = ''
+  } catch (reason) { actionError.value = apiError(reason, true) }
+  finally { busy.value = false }
+}
+async function consult() {
+  if (!trip.value || busy.value) return
+  busy.value = true; actionError.value = ''
+  try { const response = await apiClient.post(`/trips/${trip.value.tripId}/consultation`); await router.push(`/messages/${response.data.conversationId}`) }
+  catch (reason) { actionError.value = apiError(reason, true) }
+  finally { busy.value = false }
+}
 </script>
 
 <template>
-  <section class="workspace-page">
-    <article v-if="trip" class="panel detail-panel"><p class="eyebrow">TRIP DETAIL</p><h1>行程详情</h1><pre>{{ JSON.stringify(trip, null, 2) }}</pre></article>
-    <p v-else-if="error" class="form-error" role="alert">{{ error }}</p>
-    <p v-else role="status">正在载入行程…</p>
+  <section class="page detail-page">
+    <header class="task-heading">
+      <RouterLink
+        class="task-back"
+        :to="backToTrips"
+      >
+        <van-icon
+          name="arrow-left"
+          aria-hidden="true"
+        />行程大厅
+      </RouterLink><span
+        class="task-heading-status"
+        :class="tripStatus(trip || { remainingSeats: 0 }) === '招募中' ? 'open' : 'paused'"
+      >{{ trip ? tripStatus(trip) : '行程详情' }}</span>
+    </header>
+    <RouterLink
+      class="back"
+      :to="backToTrips"
+    >
+      ← 返回行程大厅
+    </RouterLink>
+    <FeedbackState
+      v-if="!trip"
+      :loading="loading"
+      :error="error"
+      @retry="load"
+    />
+    <template v-else>
+      <div class="detail-title">
+        <div>
+          <p class="eyebrow">
+            TRIP DETAIL
+          </p><h1>去{{ trip.destination.text }}，刚好一起</h1>
+        </div><span
+          class="badge"
+          :class="tripStatus(trip) === '招募中' ? 'open' : 'paused'"
+        >{{ tripStatus(trip) }}</span>
+      </div>
+      <p
+        v-if="status"
+        class="success"
+        role="status"
+      >
+        {{ status }} <RouterLink to="/my-applications">
+          查看我的申请
+        </RouterLink>
+      </p>
+      <div class="detail-grid">
+        <div class="detail-main">
+          <article class="surface">
+            <div class="date-line">
+              <span class="date-tile">{{ new Date(trip.departureStart).toLocaleDateString('zh-CN', { timeZone: 'Asia/Shanghai', day: 'numeric' }).replace('日', '') }}</span><span><b>{{ dateLabel(trip.departureStart) }}</b><small>最晚 {{ timeLabel(trip.departureEnd) }} 出发</small></span><span class="mode">{{ travelModes[trip.travelMode] }}</span>
+            </div><div class="large-route">
+              <div
+                class="route-dots"
+                aria-hidden="true"
+              >
+                <i /><b />
+              </div><div class="route-labels">
+                <div><small>集合地点</small><b>{{ trip.origin.text }}</b></div><div><small>目的地</small><b>{{ trip.destination.text }}</b></div>
+              </div>
+            </div><div class="fact-grid">
+              <div><small>出发安排</small><b>{{ timeLabel(trip.departureStart) }}–{{ timeLabel(trip.departureEnd) }}</b></div><div><small>费用说明</small><b>{{ trip.costNotes || '与发布者协商' }}</b></div><div><small>最晚到达</small><b>{{ trip.arrivalDeadline ? timeLabel(trip.arrivalDeadline) : '未指定' }}</b></div>
+            </div>
+          </article>
+          <article
+            v-if="trip.owner"
+            class="surface"
+          >
+            <div class="surface-head">
+              <h2>发布者</h2><RouterLink :to="`/users/${trip.owner.userId}/profile`">
+                查看资料 →
+              </RouterLink>
+            </div><div class="host-row">
+              <span class="avatar large">{{ trip.owner.nickname?.slice(0, 1) }}</span><div><b>{{ trip.owner.nickname }}</b><small>{{ trip.owner.school ? `${trip.owner.school} · 未核验` : '学校未填写' }}</small></div>
+            </div>
+          </article>
+          <article class="surface">
+            <h2>补充说明</h2><p>{{ trip.notes || '发布者暂未填写补充说明。' }}</p>
+          </article>
+        </div><aside class="detail-aside">
+          <div class="surface join detail-action-panel">
+            <span class="join-heading"><span>同行名额</span><span
+              class="badge"
+              :class="tripStatus(trip) === '招募中' ? 'open' : 'paused'"
+            >{{ tripStatus(trip) }}</span></span><h2>还可加入 {{ trip.remainingSeats }} 人</h2><div
+              class="seat-line"
+              aria-hidden="true"
+            >
+              <i
+                v-for="index in Math.min(trip.capacity || 1, 20)"
+                :key="index"
+                :class="{ empty: index > (trip.confirmedCount || 0) }"
+              />
+            </div><small>已确认 {{ trip.confirmedCount ?? 0 }} 人 · 发布者不计入名额</small>
+            <template v-if="owner">
+              <RouterLink
+                class="button primary wide"
+                :to="`/trips/${trip.tripId}/edit`"
+              >
+                编辑行程
+              </RouterLink><RouterLink
+                class="button outline wide"
+                :to="{ path: '/my-trips', query: { review: trip.tripId } }"
+              >
+                审核申请
+              </RouterLink><button
+                v-if="active"
+                class="button outline wide"
+                :disabled="busy"
+                @click="confirm(trip.paused ? 'resume' : 'pause')"
+              >
+                {{ trip.paused ? '恢复招募' : '暂停招募' }}
+              </button><button
+                v-if="active"
+                class="button danger wide"
+                :disabled="busy"
+                @click="confirm('cancel')"
+              >
+                取消行程
+              </button>
+            </template>
+            <template v-else>
+              <button
+                class="button primary wide"
+                :disabled="busy || !active || trip.paused || trip.remainingSeats < 1 || !!status"
+                @click="confirm('apply')"
+              >
+                申请加入
+              </button><button
+                class="button outline wide"
+                :disabled="busy || !active"
+                @click="consult"
+              >
+                咨询行程
+              </button><p>待审核申请不占名额，最终结果以发布者确认为准。</p>
+            </template>
+            <button
+              class="button outline wide mobile-more-button"
+              type="button"
+              @click="moreOpen = true"
+            >
+              <van-icon
+                name="ellipsis"
+                aria-hidden="true"
+              />更多行程操作
+            </button>
+            <RouterLink
+              v-if="trip.groupConversationId"
+              class="button outline wide"
+              :to="`/messages/${trip.groupConversationId}`"
+            >
+              进入行程群聊
+            </RouterLink>
+            <button
+              class="button outline wide mobile-more-button"
+              @click="moreOpen = true"
+            >
+              <van-icon
+                name="ellipsis"
+                aria-hidden="true"
+              />更多行程操作
+            </button>
+          </div><div class="notice">
+            邮箱已验证仅说明对方可使用该邮箱。请核实同行者及实际出行安排。
+          </div><RouterLink
+            class="back"
+            :to="{ path: '/my-reports', query: { targetKind: 'TRIP', targetId: trip.tripId } }"
+          >
+            举报此行程
+          </RouterLink>
+          <p
+            v-if="actionError && !action"
+            class="form-error"
+            role="alert"
+          >
+            {{ actionError }}
+          </p>
+        </aside>
+      </div>
+      <div
+        v-if="!owner"
+        class="task-actions"
+      >
+        <div class="task-actions-inner">
+          <button
+            class="button outline"
+            :disabled="busy || !active"
+            @click="consult"
+          >
+            咨询行程
+          </button><button
+            class="button primary"
+            :disabled="busy || !active || trip.paused || trip.remainingSeats < 1 || !!status"
+            @click="confirm('apply')"
+          >
+            {{ status ? '申请已提交' : trip.remainingSeats < 1 ? '当前已满员' : '申请加入' }}
+          </button>
+        </div>
+      </div>
+      <TripContacts
+        v-if="trip.groupConversationId || owner"
+        :trip-id="trip.tripId"
+      />
+    </template>
+    <SlidePanel
+      :open="moreOpen"
+      title="行程操作"
+      full-screen
+      @close="moreOpen = false"
+    >
+      <div
+        v-if="owner"
+        class="mobile-actions-list"
+      >
+        <RouterLink
+          class="button outline wide"
+          :to="`/trips/${trip?.tripId}/edit`"
+          @click="moreOpen = false"
+        >
+          编辑行程
+        </RouterLink><RouterLink
+          class="button outline wide"
+          :to="{ path: '/my-trips', query: { review: trip?.tripId } }"
+          @click="moreOpen = false"
+        >
+          审核申请
+        </RouterLink><button
+          v-if="active"
+          class="button outline wide"
+          @click="confirm(trip?.paused ? 'resume' : 'pause'); moreOpen = false"
+        >
+          {{ trip?.paused ? '恢复招募' : '暂停招募' }}
+        </button><button
+          v-if="active"
+          class="button danger wide"
+          @click="confirm('cancel'); moreOpen = false"
+        >
+          取消行程
+        </button>
+      </div><div
+        v-else
+        class="mobile-actions-list"
+      >
+        <button
+          class="button outline wide"
+          :disabled="busy || !active"
+          @click="consult"
+        >
+          咨询行程
+        </button><RouterLink
+          v-if="trip?.groupConversationId"
+          class="button outline wide"
+          :to="`/messages/${trip.groupConversationId}`"
+        >
+          进入行程群聊
+        </RouterLink><RouterLink
+          class="button outline wide"
+          :to="{ path: '/my-reports', query: { targetKind: 'TRIP', targetId: trip?.tripId } }"
+        >
+          举报此行程
+        </RouterLink>
+      </div>
+    </SlidePanel>
+    <SlidePanel
+      :open="moreOpen"
+      title="行程操作"
+      full-screen
+      @close="moreOpen = false"
+    >
+      <div
+        v-if="owner"
+        class="mobile-actions-list"
+      >
+        <RouterLink
+          class="button outline wide"
+          :to="`/trips/${trip?.tripId}/edit`"
+          @click="moreOpen = false"
+        >
+          编辑行程
+        </RouterLink><RouterLink
+          class="button outline wide"
+          :to="{ path: '/my-trips', query: { review: trip?.tripId } }"
+          @click="moreOpen = false"
+        >
+          审核申请
+        </RouterLink><button
+          v-if="active"
+          class="button outline wide"
+          @click="confirm(trip?.paused ? 'resume' : 'pause'); moreOpen = false"
+        >
+          {{ trip?.paused ? '恢复招募' : '暂停招募' }}
+        </button><button
+          v-if="active"
+          class="button danger wide"
+          @click="confirm('cancel'); moreOpen = false"
+        >
+          取消行程
+        </button>
+      </div>
+      <div
+        v-else
+        class="mobile-actions-list"
+      >
+        <RouterLink
+          v-if="trip?.groupConversationId"
+          class="button outline wide"
+          :to="`/messages/${trip.groupConversationId}`"
+        >
+          进入行程群聊
+        </RouterLink><RouterLink
+          class="button outline wide"
+          :to="{ path: '/my-reports', query: { targetKind: 'TRIP', targetId: trip?.tripId } }"
+        >
+          举报此行程
+        </RouterLink>
+      </div>
+    </SlidePanel>
+    <ConfirmDialog
+      :open="!!action"
+      :title="action === 'apply' ? '申请加入这条行程' : action === 'cancel' ? '确认取消行程' : action === 'resume' ? '恢复招募' : '暂停招募'"
+      :busy="busy"
+      confirm-label="确认提交"
+      @close="action = ''"
+      @confirm="execute"
+    >
+      <label v-if="action === 'apply'">申请说明（选填，最多 300 字）<textarea
+        v-model="note"
+        rows="3"
+        maxlength="300"
+      /></label><p v-else>
+        {{ action === 'cancel' ? '取消后将结束待审申请与同行安排，已授权的联系方式立即失效，相关用户会收到通知。' : action === 'pause' ? '暂停后不再接收新申请，已有待审申请仍可审核。' : '恢复后，符合条件的用户可以再次提交申请。' }}
+      </p><p
+        v-if="actionError"
+        class="form-error"
+        role="alert"
+      >
+        {{ actionError }}
+      </p>
+    </ConfirmDialog>
   </section>
 </template>
+

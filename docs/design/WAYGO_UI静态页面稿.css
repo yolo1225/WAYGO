@@ -573,3 +573,32 @@ body { background: #f2f4f6; }
   .discover .chip { min-height: 38px; }
   .next-route { flex-wrap: wrap; font-size: 12px; }
 }
+
+
+/* WAYGO V2 layout alignment */
+:root { --waygo-container: 1056px; --waygo-container-gutter: 24px; }
+.page { width: min(100%, var(--waygo-container)); max-width: var(--waygo-container); margin-inline: auto; padding: 32px var(--waygo-container-gutter) 64px; }
+.waybar-inner { width: min(100%, var(--waygo-container)); max-width: var(--waygo-container); height: 64px; }
+.discover { width: 100%; max-width: none; padding-top: 0; }
+.discover .trip-list { gap: 12px; }
+.discover .trip-card { min-width: 0; padding: 20px 24px; border-radius: 12px; }
+.discover .trip-card.compact { display: grid; grid-template-columns: minmax(0, 1fr) 180px; gap: 12px 24px; }
+.discover .trip-card.compact .card-top { grid-column: 1 / -1; }
+.discover .trip-card.compact .compact-route { grid-template-columns: minmax(0, 1fr) auto; gap: 8px 16px; align-items: center; font-size: 16px; }
+.discover .trip-card.compact .card-bottom { grid-column: 1 / -1; }
+.discover .departure { display: none; }
+.mobile-nav-v2 { display: none; }
+@media (max-width: 1023px) {
+  .page { width: 100%; max-width: none; }
+}
+@media (max-width: 599px) {
+  .page { padding: 22px 16px 104px; }
+  .waybar-inner { height: 56px; padding-inline: 16px; }
+  .main-links, .page-menu, .user-dot { display: none; }
+  .discover .trip-card { padding: 16px; }
+  .discover .trip-card.compact { grid-template-columns: minmax(0, 1fr); }
+  .mobile-nav-v2 { position: fixed; z-index: 60; right: 0; bottom: 0; left: 0; display: flex; min-height: calc(64px + env(safe-area-inset-bottom)); justify-content: space-around; align-items: center; padding: 6px 8px env(safe-area-inset-bottom); border-top: 1px solid var(--waygo-outline); background: #fffffff5; }
+  .mobile-nav-v2 a { display: grid; min-width: 44px; min-height: 48px; justify-items: center; align-content: center; gap: 2px; color: var(--waygo-muted); font-size: 12px; font-weight: 600; }
+  .mobile-nav-v2 a[aria-current="page"] { color: var(--waygo-primary-deep); }
+  .mobile-nav-v2 span { display: grid; width: 22px; height: 22px; place-items: center; border-radius: 7px; color: var(--waygo-primary-deep); background: var(--waygo-primary-container); font-size: 11px; }
+}

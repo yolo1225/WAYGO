@@ -11,7 +11,7 @@ import { useSessionStore } from './stores/session'
 const router = createRouter({
   history: createWebHistory(),
   routes,
-  scrollBehavior: () => ({ top: 0 }),
+  scrollBehavior: (_to, _from, savedPosition) => savedPosition || ({ top: 0 }),
 })
 
 const app = createApp(App)
@@ -39,6 +39,7 @@ router.beforeEach(async to => {
 })
 
 router.afterEach(to => {
+  document.title = `${String(to.meta.title || '同行')} · WAYGO`
   if (to.path === '/trips' && to.query.redirect === undefined) localStorage.removeItem('waygo.redirect')
 })
 

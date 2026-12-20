@@ -1,45 +1,293 @@
-<script setup>
-import { onMounted, ref } from 'vue'
-import { apiClient } from '../api/client'
-
-const loading = ref(true)
-const error = ref('')
-const trips = ref([])
-
-onMounted(async () => {
-  try {
-    const response = await apiClient.get('/trips')
-    trips.value = response.data.items
-  } catch {
-    error.value = '暂时无法载入行程。'
-  } finally {
-    loading.value = false
+<script setup lang="ts">
+import { computed, ref, watch } from 'vue'
+import { useRoute, useRouter } from 'vue-router'
+import { useCollection } from '../composables/useCollection'
+import type { Trip } from '../api/types'
+import FeedbackState from '../components/FeedbackState.vue'
+import TripCard from '../components/TripCard.vue'
+import SlidePanel from '../components/SlidePanel.vue'
+const route = useRoute()
+const router = useRouter()
+const origin = ref(String(route.query.origin || ''))
+const destination = ref(String(route.query.destination || ''))
+const date = ref(String(route.query.date || ''))
+const mode = ref(String(route.query.travelMode || ''))
+const departureFrom = ref(String(route.query.departureFrom || ''))
+const departureTo = ref(String(route.query.departureTo || ''))
+const seats = ref(String(route.query.minSeats || '1'))
+const validation = ref('')
+const filtersOpen = ref(false)
+const url = computed(() => {
+  const params = new URLSearchParams({ sort: 'DEPARTURE', minSeats: String(route.query.minSeats || '1') })
+  for (const key of ['origin', 'destination', 'travelMode']) if (typeof route.query[key] === 'string') params.set(key, route.query[key])
+  const day = String(route.query.date || '')
+  if (day) {
+    params.set('date', day)
+    params.set('from', `${day}T${route.query.departureFrom || '00:00'}:00+08:00`)
+    params.set('to', `${day}T${route.query.departureTo || '23:59'}:59+08:00`)
   }
+  return '/trips?' + params
 })
+watch(() => route.query, query => {
+  sessionStorage.setItem('waygo.trips.query', JSON.stringify(query))
+  localStorage.setItem('waygo.trips.query', JSON.stringify(query))
+  origin.value = String(query.origin || ''); destination.value = String(query.destination || '')
+  date.value = String(query.date || ''); mode.value = String(query.travelMode || '')
+  departureFrom.value = String(query.departureFrom || ''); departureTo.value = String(query.departureTo || '')
+  seats.value = String(query.minSeats || '1')
+})
+const { items: trips, loading, error, load, nextCursor } = useCollection<Trip>(() => url.value)
+const activeAdvancedCount = computed(() => {
+  let count = 0
+  if (departureFrom.value) count++
+  if (departureTo.value) count++
+  if (seats.value && seats.value !== '1') count++
+  return count
+})
+function formatShanghaiDate(offsetDays: number) {
+  const target = new Date(Date.now() + offsetDays * 86400000)
+  return target.toLocaleDateString('en-CA', { timeZone: 'Asia/Shanghai' })
+}
+const datePresets = computed(() => [
+  { label: '今天', value: formatShanghaiDate(0) },
+  { label: '明天', value: formatShanghaiDate(1) },
+  { label: '后天', value: formatShanghaiDate(2) },
+])
+function pickDate(value: string) {
+  date.value = date.value === value ? '' : value
+  search()
+}
+function swapStations() {
+  const nextOrigin = destination.value
+  const nextDestination = origin.value
+  origin.value = nextOrigin
+  destination.value = nextDestination
+  if (origin.value || destination.value) search()
+}
+function search() {
+  validation.value = ''
+  if ((departureFrom.value || departureTo.value) && !date.value) { validation.value = '请先选择日期，再筛选出发时间。'; return }
+  if (departureFrom.value && departureTo.value && departureFrom.value > departureTo.value) { validation.value = '最晚出发时间应晚于最早出发时间。'; return }
+  const query = Object.fromEntries(Object.entries({ origin: origin.value.trim(), destination: destination.value.trim(), date: date.value, travelMode: mode.value, departureFrom: departureFrom.value, departureTo: departureTo.value, minSeats: seats.value }).filter(([, value]) => value))
+  void router.replace({ path: '/trips', query })
+}
+function clear() { origin.value = ''; destination.value = ''; date.value = ''; mode.value = ''; departureFrom.value = ''; departureTo.value = ''; seats.value = '1'; search() }
 </script>
 
 <template>
-  <div class="trips-page">
-    <section class="hero">
-      <p class="eyebrow">WAYGO · 同行出发</p>
-      <h1>让每一次出发，<br /><em>都有人同行。</em></h1>
-      <p>找到时间和方向相近的同行者，轻松完成出发前的安排。</p>
-    </section>
-    <section class="results" aria-live="polite">
-      <div v-if="loading" class="empty"><p role="status">正在载入行程…</p></div>
-      <div v-else-if="error" class="empty"><p class="form-error" role="alert">{{ error }}</p></div>
-      <div v-else-if="trips.length === 0" class="empty">
-        <h2>当前没有可申请的行程</h2>
-        <p>新发布的同行计划会显示在这里。</p>
-      </div>
-      <div v-else class="trip-list">
-        <RouterLink v-for="trip in trips" :key="trip.tripId" class="trip-card" :to="`/trips/${trip.tripId}`">
-          <p class="eyebrow">{{ trip.owner.nickname }}</p>
-          <h2>{{ trip.origin.text }} → {{ trip.destination.text }}</h2>
-          <p>{{ trip.departureStart }} · 余 {{ trip.remainingSeats }} 席</p>
-          <span class="card-action">查看行程</span>
+  <div class="page">
+    <section
+      class="discover"
+      aria-labelledby="discover-title"
+    >
+      <div class="discover-heading">
+        <div>
+          <p class="eyebrow">
+            {{ date ? date : 'FIND YOUR WAY' }}
+          </p><h1 id="discover-title">
+            {{ route.query.destination ? `去${route.query.destination}` : '找到同路的行程' }}
+          </h1>
+        </div><RouterLink
+          class="add-trip"
+          to="/trips/new"
+          aria-label="发布行程"
+        >
+          <van-icon
+            name="plus"
+            aria-hidden="true"
+          /><span class="button-label">发布行程</span>
         </RouterLink>
       </div>
+      <form
+        aria-label="搜索行程"
+        @submit.prevent="search"
+      >
+        <div class="station-pair">
+          <button
+            type="button"
+            class="station-swap"
+            aria-label="交换起终点"
+            @click="swapStations"
+          >
+            <van-icon
+              name="exchange"
+              aria-hidden="true"
+            />
+          </button>
+          <label><i aria-hidden="true">A</i><span><small>FROM</small><input
+            v-model="origin"
+            aria-label="出发地"
+            placeholder="从哪里出发"
+            maxlength="120"
+          ></span></label><label><i aria-hidden="true">B</i><span><small>TO</small><input
+            v-model="destination"
+            aria-label="目的地"
+            placeholder="想去哪里"
+            maxlength="120"
+          ></span></label>
+        </div>
+        <div class="filters">
+          <label class="filter-control"><span>日期</span><input
+            v-model="date"
+            type="date"
+            aria-label="出发日期"
+          ></label>
+          <div
+            class="quick-dates"
+            role="group"
+            aria-label="快捷日期"
+          >
+            <button
+              v-for="preset in datePresets"
+              :key="preset.value"
+              type="button"
+              class="chip chip-compact"
+              :class="{ on: date === preset.value }"
+              :aria-pressed="date === preset.value"
+              @click="pickDate(preset.value)"
+            >
+              {{ preset.label }}
+            </button>
+          </div>
+          <label class="filter-control"><select
+            v-model="mode"
+            aria-label="出行方式"
+          ><option value="">全部方式</option><option value="TAXI">一起打车</option><option value="HAS_CAR">已有车辆</option><option value="EITHER">方式均可</option></select></label><button
+            class="chip on"
+            type="submit"
+          >
+            查找行程
+          </button>
+        </div>
+        <details
+          :open="filtersOpen"
+          class="advanced-filters"
+          @toggle="filtersOpen = ($event.target as HTMLDetailsElement).open"
+        >
+          <summary>
+            <span>更多筛选<span
+              v-if="activeAdvancedCount"
+              class="filter-badge"
+            >{{ activeAdvancedCount }}</span></span><van-icon
+              name="arrow-down"
+              aria-hidden="true"
+            />
+          </summary><div class="filters">
+            <label class="filter-control"><span>从</span><input
+              v-model="departureFrom"
+              type="time"
+              aria-label="最早出发时间"
+            ></label><label class="filter-control"><span>至</span><input
+              v-model="departureTo"
+              type="time"
+              aria-label="最晚出发时间"
+            ></label><label class="filter-control"><select
+              v-model="seats"
+              aria-label="最少余位"
+            ><option value="1">至少 1 个余位</option><option value="2">至少 2 个余位</option><option value="3">至少 3 个余位</option></select></label><button
+              class="text-button"
+              type="button"
+              @click="clear"
+            >
+              清除筛选
+            </button>
+          </div>
+        </details>
+        <p
+          v-if="validation"
+          class="form-error"
+          role="alert"
+        >
+          {{ validation }}
+        </p>
+      </form>
+      <div class="list-head">
+        <h2>符合条件的行程</h2><span class="sort-label"><van-icon
+          name="clock-o"
+          aria-hidden="true"
+        />按出发时间排序</span>
+      </div>
+      <Transition
+        name="state"
+        mode="out-in"
+      >
+        <FeedbackState
+          v-if="loading && !trips.length || error || !trips.length"
+          key="feedback"
+          :loading="loading"
+          :error="error"
+          title="当前没有可申请的行程"
+          description="保留你刚才选的条件，试着扩大出发时段，或看看前后一天。"
+          @retry="load()"
+        >
+          <button
+            class="button blue"
+            @click="clear"
+          >
+            清除筛选
+          </button>
+        </FeedbackState>
+        <div
+          v-else
+          key="results"
+        >
+          <TransitionGroup
+            name="list"
+            tag="div"
+            class="trip-list"
+          >
+            <TripCard
+              v-for="trip in trips"
+              :key="trip.tripId"
+              :trip="trip"
+            />
+          </TransitionGroup>
+        </div>
+      </Transition>
+      <button
+        v-if="nextCursor"
+        class="button outline load-more"
+        :disabled="loading"
+        @click="load(true)"
+      >
+        加载更多行程
+      </button>
     </section>
+    <SlidePanel
+      :open="filtersOpen"
+      title="更多筛选"
+      @close="filtersOpen = false"
+    >
+      <div class="panel-filter-fields">
+        <label class="filter-control">最早出发<input
+          v-model="departureFrom"
+          type="time"
+          aria-label="最早出发时间"
+        ></label><label class="filter-control">最晚出发<input
+          v-model="departureTo"
+          type="time"
+          aria-label="最晚出发时间"
+        ></label><label>最少余位<select
+          v-model="seats"
+          aria-label="最少余位"
+        ><option value="1">至少 1 个余位</option><option value="2">至少 2 个余位</option><option value="3">至少 3 个余位</option></select></label>
+      </div><template #footer>
+        <div class="action-row panel-actions">
+          <button
+            class="button outline"
+            type="button"
+            @click="clear(); filtersOpen = false"
+          >
+            清除筛选
+          </button><button
+            class="button primary"
+            type="button"
+            @click="search(); filtersOpen = false"
+          >
+            应用筛选
+          </button>
+        </div>
+      </template>
+    </SlidePanel>
   </div>
 </template>

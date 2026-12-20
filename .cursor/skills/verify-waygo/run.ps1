@@ -1,4 +1,4 @@
-﻿param([ValidateSet('doctor','login feedback','registration navigation','protected navigation','issue1','all')][string]$Journey = 'all')
+﻿param([ValidateSet('doctor','login feedback','registration navigation','protected navigation','issue1','design','all')][string]$Journey = 'all')
 $ErrorActionPreference = 'Stop'
 $repo = (Resolve-Path (Join-Path $PSScriptRoot '../../..')).Path
 $env:WAYGO_VERIFY_OUTPUT = Join-Path $repo "target/waygo-verification/$([guid]::NewGuid())"
@@ -21,6 +21,8 @@ if ($Journey -eq 'issue1') {
     }
     $env:WAYGO_API_TARGET = $uri.GetLeftPart([System.UriPartial]::Authority)
     $testArgs += 'issue1.spec.mjs'
+} elseif ($Journey -eq 'design') {
+    $testArgs += 'design.spec.mjs'
 } else {
     $testArgs += 'journeys.spec.mjs'
     if ($Journey -ne 'all') { $testArgs += @('--grep', $Journey) }
