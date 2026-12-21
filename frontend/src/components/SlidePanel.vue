@@ -1,10 +1,10 @@
 <script setup lang="ts">
-import { onBeforeUnmount, ref, watch } from 'vue'
+import { useId, onBeforeUnmount, ref, watch } from 'vue'
 
 const props = defineProps<{ open: boolean; title: string; fullScreen?: boolean }>()
 const emit = defineEmits<{ close: [] }>()
 const dialog = ref<HTMLDialogElement>()
-const titleId = `panel-${globalThis.crypto.randomUUID()}`
+const titleId = `panel-${useId()}`
 let previousFocus: HTMLElement | null = null
 let previousOverflow = ''
 

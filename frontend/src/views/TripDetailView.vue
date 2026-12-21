@@ -222,15 +222,6 @@ async function consult() {
             >
               进入行程群聊
             </RouterLink>
-            <button
-              class="button outline wide mobile-more-button"
-              @click="moreOpen = true"
-            >
-              <van-icon
-                name="ellipsis"
-                aria-hidden="true"
-              />更多行程操作
-            </button>
           </div><div class="notice">
             邮箱已验证仅说明对方可使用该邮箱。请核实同行者及实际出行安排。
           </div><RouterLink
@@ -319,60 +310,6 @@ async function consult() {
         >
           咨询行程
         </button><RouterLink
-          v-if="trip?.groupConversationId"
-          class="button outline wide"
-          :to="`/messages/${trip.groupConversationId}`"
-        >
-          进入行程群聊
-        </RouterLink><RouterLink
-          class="button outline wide"
-          :to="{ path: '/my-reports', query: { targetKind: 'TRIP', targetId: trip?.tripId } }"
-        >
-          举报此行程
-        </RouterLink>
-      </div>
-    </SlidePanel>
-    <SlidePanel
-      :open="moreOpen"
-      title="行程操作"
-      full-screen
-      @close="moreOpen = false"
-    >
-      <div
-        v-if="owner"
-        class="mobile-actions-list"
-      >
-        <RouterLink
-          class="button outline wide"
-          :to="`/trips/${trip?.tripId}/edit`"
-          @click="moreOpen = false"
-        >
-          编辑行程
-        </RouterLink><RouterLink
-          class="button outline wide"
-          :to="{ path: '/my-trips', query: { review: trip?.tripId } }"
-          @click="moreOpen = false"
-        >
-          审核申请
-        </RouterLink><button
-          v-if="active"
-          class="button outline wide"
-          @click="confirm(trip?.paused ? 'resume' : 'pause'); moreOpen = false"
-        >
-          {{ trip?.paused ? '恢复招募' : '暂停招募' }}
-        </button><button
-          v-if="active"
-          class="button danger wide"
-          @click="confirm('cancel'); moreOpen = false"
-        >
-          取消行程
-        </button>
-      </div>
-      <div
-        v-else
-        class="mobile-actions-list"
-      >
-        <RouterLink
           v-if="trip?.groupConversationId"
           class="button outline wide"
           :to="`/messages/${trip.groupConversationId}`"

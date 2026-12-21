@@ -109,6 +109,7 @@ for (const width of [320, 390, 600, 768, 1024, 1440]) {
 }
 
 test('mobile navigation, shared layout and form leave prompt', async ({ page }) => {
+  await page.addInitScript(() => Object.defineProperty(crypto, 'randomUUID', { value: undefined }))
   await page.setViewportSize({ width: 390, height: 844 })
   await fixtures(page)
   await page.goto('/trips')
@@ -124,6 +125,12 @@ test('mobile navigation, shared layout and form leave prompt', async ({ page }) 
   await expect(page).toHaveURL(/\/my-trips$/)
   await page.goto('/trips/new')
   await expect(page.locator('.publish-mobile-actions')).toBeVisible()
+  await expect(page.locator('.form-desktop-actions')).toBeHidden()
+  const actions = page.locator('.publish-mobile-actions button')
+  await expect(actions).toHaveCount(3)
+  await expect.poll(() => actions.evaluateAll(buttons =>
+    new Set(buttons.map(button => button.offsetTop)).size
+  )).toBe(1)
   await page.locator('.mobile-preview-action').click()
   await expect(page.getByRole('dialog')).toContainText('行程预览')
   await noOverflow(page)

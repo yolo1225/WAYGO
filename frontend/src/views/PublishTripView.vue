@@ -87,8 +87,12 @@ async function publish() {
   busy.value = true; error.value = ''
   const payload = editing.value ? { version: version.value, ...(locked.value ? { notes: form.notes, costNotes: form.costNotes } : fields()) } : fields()
   const body = JSON.stringify(payload)
-  if (body !== snapshot || !key) { snapshot = body; key = crypto.randomUUID() }
   try {
+    if (body !== snapshot || !key) {
+      const bytes = crypto.getRandomValues(new Uint8Array(16))
+      key = Array.from(bytes, byte => byte.toString(16).padStart(2, '0')).join('')
+      snapshot = body
+    }
     const options = { headers: { 'Idempotency-Key': key } }
     if (!editing.value && draftId.value && savedDraftFields !== JSON.stringify(fields())) {
       const saved = await apiClient.patch('/trip-drafts/' + encodeURIComponent(draftId.value), { version: version.value, fields: fields() })
@@ -147,6 +151,7 @@ async function publish() {
     >
       <form
         class="form-stack"
+        novalidate
         @submit.prevent="validate"
       >
         <article class="surface">

@@ -1,9 +1,9 @@
 <script setup lang="ts">
-import { ref, watch, onBeforeUnmount } from 'vue'
+import { useId, ref, watch, onBeforeUnmount } from 'vue'
 const props = defineProps<{ open: boolean; title: string; busy?: boolean; confirmLabel?: string }>()
 const emit = defineEmits<{ close: []; confirm: [] }>()
 const dialog = ref<HTMLDialogElement>()
-const titleId = `confirm-${globalThis.crypto.randomUUID()}`
+const titleId = `confirm-${useId()}`
 let previousFocus: HTMLElement | null = null
 watch(() => props.open, open => {
   if (open) { previousFocus = document.activeElement as HTMLElement; dialog.value?.showModal() }
