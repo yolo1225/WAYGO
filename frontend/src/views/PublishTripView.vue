@@ -233,7 +233,7 @@ async function publish() {
           role="status"
         >
           {{ status }}
-        </p><div class="action-row">
+        </p><div class="action-row form-desktop-actions">
           <button
             v-if="!editing"
             type="button"
@@ -353,5 +353,4 @@ async function publish() {
     </ConfirmDialog>
   </section>
 </template>
-
 

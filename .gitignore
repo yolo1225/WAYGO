@@ -30,6 +30,7 @@ Thumbs.db
 *.tar.gz
 *.zip
 waygo-release/
+deploy.local.ps1
 
 # Test reports and local database volumes
 test-results/

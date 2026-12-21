@@ -17,7 +17,7 @@ param(
 
 $ErrorActionPreference = "Stop"
 $projectRoot = $PSScriptRoot
-$releaseDir = Join-Path $env:TEMP "waygo-release"
+$releaseDir = Join-Path $env:USERPROFILE ("waygo-release-" + [guid]::NewGuid().ToString("N"))
 $jarPath = Join-Path $projectRoot "backend\target\waygo-backend-0.1.0-SNAPSHOT.jar"
 $frontendDist = Join-Path $projectRoot "frontend\dist"
 $remote = "${SshUser}@${Server}"
@@ -71,7 +71,7 @@ try {
     Invoke-Checked "ssh" @(
         "-i", $SshKey,
         $remote,
-        "mkdir -p '$RemoteDir/app' '$RemoteDir/frontend' '$RemoteDir/frontend.new' '$RemoteDir/data/avatars' '$RemoteDir/backups'"
+        "mkdir -p '$RemoteDir/app' '$RemoteDir/frontend' '$RemoteDir/data/avatars' '$RemoteDir/backups' && rm -rf '$RemoteDir/frontend.new' && mkdir -p '$RemoteDir/frontend.new'"
     )
 
     Invoke-Checked "scp" @(
@@ -86,21 +86,48 @@ try {
         "${remote}:${RemoteDir}/frontend.new"
     )
 
-    $remoteCommand = @"
-set -e
-rm -rf '$RemoteDir/frontend'
-mv '$RemoteDir/frontend.new' '$RemoteDir/frontend'
-cd '$RemoteDir'
-docker compose --env-file .env -f compose.yaml up -d --build backend
+    $remoteScriptPath = Join-Path $releaseDir "deploy-remote.sh"
+    $remoteScript = @'
+#!/usr/bin/env bash
+set -euo pipefail
+trap 'rm -f "$0"' EXIT
+remote_dir='__REMOTE_DIR__'
+test -f "$remote_dir/.env"
+test -f "$remote_dir/compose.yaml"
+cd "$remote_dir"
+docker compose --env-file .env -f compose.yaml config >/dev/null
+docker compose --env-file .env -f compose.yaml build backend
+rm -rf "$remote_dir/frontend"
+mv "$remote_dir/frontend.new" "$remote_dir/frontend"
+docker compose --env-file .env -f compose.yaml up -d backend
 docker compose -f compose.yaml ps
 docker compose -f compose.yaml logs --tail=80 backend
 nginx -t
 systemctl reload nginx
-curl --fail --silent --show-error http://127.0.0.1:8080/actuator/health
-echo
-"@
+health_response=''
+attempt=0
+while [ "$attempt" -lt 30 ]; do
+  health_response=$(curl --fail --silent http://127.0.0.1:8080/actuator/health/liveness 2>/dev/null || true)
+  if [ -n "$health_response" ]; then
+    printf '%s\n' "$health_response"
+    exit 0
+  fi
+  attempt=$((attempt + 1))
+  sleep 2
+done
+echo "Backend health check did not become ready." >&2
+docker compose -f compose.yaml ps >&2
+docker compose -f compose.yaml logs --tail=150 backend >&2
+exit 1
+'@
+    $remoteScript.Replace("__REMOTE_DIR__", $RemoteDir) | Set-Content -LiteralPath $remoteScriptPath -Encoding ascii
 
-    Invoke-Checked "ssh" @("-i", $SshKey, $remote, $remoteCommand)
+    Invoke-Checked "scp" @(
+        "-i", $SshKey,
+        $remoteScriptPath,
+        "${remote}:${RemoteDir}/deploy-remote.sh"
+    )
+    Invoke-Checked "ssh" @("-i", $SshKey, $remote, "bash '$RemoteDir/deploy-remote.sh'")
     Write-Host "WAYGO 发布完成。"
 }
 finally {
