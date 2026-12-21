@@ -1,18 +1,22 @@
 package com.waygo;
 
+import static com.tngtech.archunit.lang.syntax.ArchRuleDefinition.classes;
 import static com.tngtech.archunit.lang.syntax.ArchRuleDefinition.noClasses;
 
+import com.tngtech.archunit.core.domain.JavaClasses;
 import com.tngtech.archunit.core.importer.ClassFileImporter;
 import com.tngtech.archunit.core.importer.ImportOption;
+import org.apache.ibatis.annotations.Mapper;
 import org.junit.jupiter.api.Test;
 
 class ArchitectureTest {
+  private static final JavaClasses CLASSES =
+      new ClassFileImporter()
+          .withImportOption(new ImportOption.DoNotIncludeTests())
+          .importPackages("com.waygo");
+
   @Test
-  void persistenceIsPrivateToEachModule() {
-    var classes =
-        new ClassFileImporter()
-            .withImportOption(new ImportOption.DoNotIncludeTests())
-            .importPackages("com.waygo");
+  void implementationIsPrivateToEachModule() {
     for (String module : "identity trip relation chat contact operations events".split(" ")) {
       String root = "com.waygo." + module;
       noClasses()
@@ -20,15 +24,58 @@ class ArchitectureTest {
           .resideOutsideOfPackage(root + "..")
           .should()
           .dependOnClassesThat()
-          .resideInAnyPackage(root + ".infrastructure..", root + "..mapper..")
-          .check(classes);
+          .resideInAnyPackage(root + ".mapper..", root + ".entity..", root + ".service.impl..")
+          .check(CLASSES);
     }
+  }
+
+  @Test
+  void controllersUseServiceInterfaces() {
     noClasses()
         .that()
-        .resideInAnyPackage("..api..", "..domain..", "..platform..")
+        .resideInAPackage("com.waygo..controller..")
         .should()
         .dependOnClassesThat()
-        .resideInAnyPackage("..infrastructure..", "..mapper..")
-        .check(classes);
+        .resideInAnyPackage(
+            "..service.impl..",
+            "..mapper..",
+            "..entity..",
+            "java.sql..",
+            "org.springframework.jdbc..")
+        .check(CLASSES);
+  }
+
+  @Test
+  void serviceImplementationsUseMappersForSql() {
+    noClasses()
+        .that()
+        .resideInAPackage("com.waygo..service..")
+        .should()
+        .dependOnClassesThat()
+        .resideInAnyPackage("..controller..", "org.springframework.jdbc..", "org.apache.ibatis..")
+        .check(CLASSES);
+  }
+
+  @Test
+  void mappersAreAnnotatedInterfaces() {
+    classes()
+        .that()
+        .resideInAPackage("com.waygo..mapper..")
+        .should()
+        .beInterfaces()
+        .andShould()
+        .beAnnotatedWith(Mapper.class)
+        .check(CLASSES);
+  }
+
+  @Test
+  void mappersDoNotDependOnHigherLayers() {
+    noClasses()
+        .that()
+        .resideInAPackage("com.waygo..mapper..")
+        .should()
+        .dependOnClassesThat()
+        .resideInAnyPackage("..controller..", "..service..", "..dto..")
+        .check(CLASSES);
   }
 }

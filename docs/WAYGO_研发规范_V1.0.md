@@ -32,7 +32,7 @@
 | 规则 | 目标强制方式 | 当前仓库状态 |
 | --- | --- | --- |
 | 命名、格式、导入与基础静态规则 | 统一格式化和静态检查接入构建及 CI，检查失败阻断构建 | Java 命名由 JavaConventionTest 检查，格式由 Spotless 检查。前端使用 ESLint |
-| 模块依赖和分层 | 架构测试或静态依赖规则验证依赖方向，禁止跨模块访问 Mapper | 已有 ArchUnit 测试检查部分模块持久化依赖限制，其他分层规则仍需补全 |
+| 模块依赖和分层 | 架构测试或静态依赖规则验证依赖方向，禁止跨模块访问 Mapper | ArchUnit 检查跨模块访问 Mapper、Entity 和 Service 实现，以及 Controller、Service、Mapper 的依赖方向 |
 | 配置和硬编码 | 类型化配置绑定及启动校验验证必填项、范围和环境差异。静态规则检查已知的散落常量，剩余语义判断由测试和人工审查补足 | JavaConventionTest 检查未命名数字及常见环境地址和路径。业务字符串的含义需人工判断，类型化业务配置校验待接入 |
 | 接口契约的工程规则 | 接口定义与 DTO/schema 静态一致性检查验证字段名、类型和错误结构 | 当前还没有接口契约自动检查。接口业务行为测试另行维护 |
 | 数据结构和迁移 | MySQL 约束保护唯一性及引用关系，迁移测试验证空库安装和版本升级 | 有 V1、V2 SQL 迁移和 Testcontainers 测试。本地完整 Maven verify 已通过 MySQL 8.4 空库安装及 V1→V2 升级测试 |
@@ -82,25 +82,40 @@ flowchart LR
     Contact -->|事务内登记事件| Events
 ```
 
-```mermaid
-flowchart TB
-    subgraph Module[每个业务模块内部]
-        Controller["接口层<br/>Controller · DTO · 输入校验"]
-        Service["应用服务层<br/>用例 · 授权 · 事务"]
-        Domain["领域逻辑<br/>状态转换 · 业务规则 · 可见性"]
-        Mapper["数据访问层<br/>Mapper · 参数化 SQL"]
-        Controller --> Service --> Domain --> Mapper
-    end
+后端采用 Controller、Service、Mapper 三层架构。业务代码先按模块归属，再按职责分包。下面以 `trip` 模块为例，展示三层主干和常见配套包。目录随实际职责创建和扩展。
 
-    Caller[其他模块] -->|公开服务接口| Service
-    Caller -.->|禁止直接访问| Mapper
+```text
+com.waygo.trip
+├── controller/       TripController
+├── service/          TripService
+│   └── impl/         TripServiceImpl
+├── mapper/           TripMapper
+├── entity/           TripEntity
+├── dto/
+│   ├── request/      CreateTripRequest
+│   └── response/     TripDetailResponse
+└── config/           模块专用配置，按需添加
 ```
 
-图示结构为强制模块边界。跨模块权限查询经只读服务接口，接口响应 DTO 只包含调用者当前有权查看的数据。
+| 包 | 职责与命名 |
+| --- | --- |
+| `controller` | `*Controller` 负责请求绑定、输入校验、调用 Service 接口和生成 HTTP 响应。模块级 HTTP 异常处理器也归此包。 |
+| `service` | `*Service` 定义模块用例接口，参数和返回值使用业务语义明确的类型。跨模块公开的查询和命令也在此声明。 |
+| `service.impl` | `*ServiceImpl` 实现对应接口，负责业务规则、资源权限、状态转换、事务和 DTO 转换。复杂业务规则可在模块内抽成独立类。 |
+| `mapper` | `*Mapper` 是带 MyBatis `@Mapper` 注解的接口，负责数据库读写、参数化查询和结果映射。显式 SQL 和结果映射按模块放在 `src/main/resources/mapper/<module>/`，业务流程与授权决策由 Service 实现。 |
+| `entity` | `*Entity` 表示持久化结构及其字段映射。Entity 在模块内部使用，通过 DTO 对外提供所需字段。 |
+| `dto.request` / `dto.response` | `*Request` 表示接口输入及其校验约束，`*Response` 表示接口输出。响应 DTO 只包含调用者当前有权查看的数据。 |
+| `config` | 存放 Spring 配置类、类型化配置属性和模块专用组件装配。应用级或跨模块共用的技术配置放在 `com.waygo.platform.config`。 |
+
+模块内的主调用链为 `controller → service → service.impl → mapper`，其中 `service.impl` 实现 `service` 中的接口，Controller 注入接口类型。禁止 Controller 直接访问 Mapper，禁止把 Entity 直接作为 HTTP 入参或响应。跨模块协作经对方公开的 `service` 接口，权限查询使用只读接口，禁止依赖对方的 `service.impl` 或 `mapper`。
+
+其他包按职责增设。例如，`enums` 存放模块业务枚举，`exception` 存放业务异常，`converter` 存放可复用的对象转换，`event` 存放模块事件及监听器，`client` 封装外部服务调用。业务相关代码归所属模块。跨模块共用的技术组件归 `platform`，按职责使用 `security`、`web` 等包，例如全局 HTTP 异常映射可放在 `platform.web`。新增配套包遵循三层依赖方向和模块边界。
+
+新增业务代码采用上述包名。调整包结构时同步更新 ArchUnit 的包匹配规则和测试引用。
 
 ### 命名与实现
 
-- Java 类、接口、枚举和注解类型使用大驼峰命名（`UpperCamelCase`），方法、参数、局部变量和属性使用小驼峰命名（`lowerCamelCase`），常量使用全大写下划线（`UPPER_SNAKE_CASE`），包名全部小写。包结构以业务模块为第一层边界，再按接口、应用、领域和持久化职责细分。
+- Java 类、接口、枚举和注解类型使用大驼峰命名（`UpperCamelCase`），方法、参数、局部变量和属性使用小驼峰命名（`lowerCamelCase`），常量使用全大写下划线（`UPPER_SNAKE_CASE`），包名全部小写。
 - JSON 字段使用小驼峰命名（`lowerCamelCase`），与接口设计文档一致。数据库表名和字段名使用小写下划线（`snake_case`）。状态值、错误码和事件类型使用已有设计文档中的名称。
 - 方法围绕一个用例或明确职责命名。避免用含义宽泛的通用服务承载多个业务模块。
 - 拒绝硬编码。业务状态、权限标识、错误码、业务阈值、保留期限、时区、限流参数、服务地址、功能开关和环境差异值必须由统一的枚举、常量、配置项或既有协议定义管理，调用处使用有业务含义的名称，不得在代码中散落字面值。
@@ -112,9 +127,9 @@ flowchart TB
 
 ### 输入、异常与事务
 
-- 所有客户端输入都由服务端验证。DTO 校验负责格式、长度、范围和必填条件。应用服务或领域逻辑再次验证依赖当前状态的业务规则、资源归属和操作权限。
+- 所有客户端输入都由服务端验证。请求 DTO 校验负责格式、长度、范围和必填条件。Service 实现再次验证依赖当前状态的业务规则、资源归属和操作权限。
 - 业务错误统一映射到接口设计文档定义的 HTTP 状态、错误码和响应结构。不得把 SQL、堆栈、内部路径、权限判断细节或其他用户数据返回给客户端。
-- 事务放在应用服务的用例边界。事务内完成需要原子提交的业务状态、通知记录和待投递事件。
+- 事务放在 `service.impl` 的用例边界。事务内完成需要原子提交的业务状态、通知记录和待投递事件。
 - 需要锁定或执行可见性过滤、批量状态变更的查询使用数据库设计约定的显式 SQL。遵循统一锁顺序，锁后重新读取并校验状态。死锁与集合变化按数据库设计规定的次数重试。
 - 邮件、WebSocket 等外部投递在事务提交后执行，通过 outbox 或已定义的任务机制驱动。不得在持有业务数据库锁时等待外部网络调用。
 - 关键写操作按接口设计使用幂等键。消息按会话级客户端 ID 去重。重试必须沿用原幂等标识，不得通过生成新键掩盖未知的提交结果。
@@ -162,7 +177,7 @@ flowchart TB
 | --- | --- | --- |
 | Spotless | Java 格式统一 | 已接入 Maven `verify` |
 | `JavaConventionTest` | 检查生产 Java 包、类型、方法、变量和常量命名。除 0、1、−1 外，数字字面量应放在命名常量的初始化表达式中。生产 Java 中直接填写 HTTP(S)、JDBC、盘符绝对路径及 /Users/、/home/ 路径时报告违规 | 运行 Maven test 或 verify 时执行，测试样例数据单独维护 |
-| ArchUnit `ArchitectureTest` | 模块持久化依赖和部分分层限制 | 已接入 Maven 单元测试 |
+| ArchUnit `ArchitectureTest` | 模块实现隔离及 Controller、Service、Mapper 的依赖方向 | 已接入 Maven 单元测试 |
 | `MigrationIT` | MySQL 8.4 迁移可从空库安装并从 V1 升级到 V2，基础 schema 与初始化数据符合基线 | 已接入 Maven `verify`，需要 Docker |
 | `HealthControllerTest` | 当前健康检查实现能返回 UP | 普通冒烟测试，不是规范门禁的主要证明 |
 | ESLint、TypeScript 类型检查与 Vite build | 前端静态规则、类型和生产构建可执行 | CI 分别运行 lint 和 build |

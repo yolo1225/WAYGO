@@ -25,4 +25,7 @@ Thumbs.db
 # Test reports and local database volumes
 test-results/
 playwright-report/
+blob-report/
+/output/
+.cursor/skills/verify-waygo/baselines/
 .data/

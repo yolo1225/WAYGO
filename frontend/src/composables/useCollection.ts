@@ -15,6 +15,7 @@ export function useCollection<T>(url: () => string) {
   const items = shallowRef<T[]>([])
   const loading = ref(false)
   const error = ref('')
+  const initialized = ref(false)
   const nextCursor = ref<string | null>(null)
   let generation = 0
   let controller: AbortController | null = null
@@ -26,11 +27,10 @@ export function useCollection<T>(url: () => string) {
     const targetUrl = url()
     loading.value = true
     error.value = ''
-    if (!more) {
+    if (!targetUrl) {
       items.value = []
       nextCursor.value = null
-    }
-    if (!targetUrl) {
+      initialized.value = true
       loading.value = false
       return
     }
@@ -43,6 +43,7 @@ export function useCollection<T>(url: () => string) {
       if (!Array.isArray(response.data.items)) throw new Error('Invalid list response')
       items.value = more ? [...items.value, ...response.data.items] : response.data.items
       nextCursor.value = response.data.nextCursor
+      initialized.value = true
     } catch (reason) {
       if (axios.isCancel(reason)) return
       if (current === generation) error.value = apiError(reason, true)
@@ -53,6 +54,6 @@ export function useCollection<T>(url: () => string) {
 
   onScopeDispose(() => controller?.abort())
   watch(url, () => { void load() }, { immediate: true })
-  return { items, loading, error, nextCursor, load }
+  return { items, loading, initialized, error, nextCursor, load }
 }
 

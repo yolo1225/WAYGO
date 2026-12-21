@@ -135,7 +135,10 @@ async function consult() {
             class="surface"
           >
             <div class="surface-head">
-              <h2>发布者</h2><RouterLink :to="`/users/${trip.owner.userId}/profile`">
+              <h2>发布者</h2><RouterLink
+                class="text-button"
+                :to="`/users/${trip.owner.userId}/profile`"
+              >
                 查看资料 →
               </RouterLink>
             </div><div class="host-row">

@@ -23,7 +23,19 @@ async function noOverflow(page) {
   expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true)
 }
 
-for (const width of [320, 390, 768, 1440]) {
+async function touchTargetsMeetMinimum(page) {
+  const undersized = await page.locator('button:visible, a:visible, summary:visible, input:not([type="hidden"]):visible, select:visible, textarea:visible, [role="button"]:visible').evaluateAll(elements => elements.flatMap(element => {
+    const bounds = element.getBoundingClientRect()
+    const width = Number(bounds.width.toFixed(2))
+    const height = Number(bounds.height.toFixed(2))
+    return width < 44 || height < 44
+      ? [{ label: element.getAttribute('aria-label') || element.textContent?.trim().slice(0, 32) || element.tagName, width, height }]
+      : []
+  }))
+  expect(undersized).toEqual([])
+}
+
+for (const width of [320, 390, 600, 768, 1024, 1440]) {
   test(`design reference ${width}`, async ({ page }, info) => {
     await page.setViewportSize({ width, height: 900 })
     const reference = fileURLToPath(new URL('../../../docs/design/WAYGO_UI静态页面稿.html', import.meta.url))
@@ -50,7 +62,10 @@ for (const width of [320, 390, 768, 1440]) {
     page.on('pageerror', error => errors.push(error.message))
     await page.goto('/trips')
     await expect(page.locator('.trip-card')).toHaveCount(2)
+    await expect(page.locator('.trip-card-actions .button').first()).toHaveCSS('min-height', '44px')
+    await expect(page.locator('.station-swap')).toHaveCSS('width', '44px')
     await noOverflow(page)
+    await touchTargetsMeetMinimum(page)
     const first = await page.locator('.trip-card').first().boundingBox()
     const second = await page.locator('.trip-card').nth(1).boundingBox()
     expect(second.y).toBeGreaterThanOrEqual(first.y + first.height)
@@ -65,18 +80,20 @@ for (const width of [320, 390, 768, 1440]) {
       await expect(page.locator('.bottom-nav')).toBeVisible()
       await expect(page.locator('.bottom-nav a')).toHaveCount(4)
     } else await expect(page.locator('.bottom-nav')).toBeHidden()
-    await page.screenshot({ path: info.outputPath(`trips-${width}.png`), fullPage: true })
+    await expect(page).toHaveScreenshot(`trips-${width}.png`, { fullPage: true, animations: 'disabled' })
     await page.goto('/trips/101')
     await expect(page.getByRole('heading', { name: '去杭州东站，刚好一起' })).toBeVisible()
     const main = await page.locator('.detail-main').boundingBox(), aside = await page.locator('.detail-aside').boundingBox()
     if (width >= 1024) expect(aside.x).toBeGreaterThan(main.x)
     else expect(aside.y).toBeGreaterThan(main.y)
     await noOverflow(page)
+    await touchTargetsMeetMinimum(page)
     await page.screenshot({ path: info.outputPath(`detail-${width}.png`), fullPage: true })
     for (const path of ['/trips/new', '/my-trips', '/my-applications', '/notifications', '/my-reports', '/profile', '/profile/edit', '/messages']) {
       await page.goto(path)
       await expect(page.locator('main h1').first()).toHaveCount(1)
       await noOverflow(page)
+      await touchTargetsMeetMinimum(page)
       await expect(page.getByText('前端骨架已建立', { exact: false })).toHaveCount(0)
       await page.screenshot({ path: info.outputPath(`${path.split('/').filter(Boolean).join('-')}-${width}.png`), fullPage: true })
     }
@@ -85,6 +102,7 @@ for (const width of [320, 390, 768, 1440]) {
     if (width < 600) await expect(page.locator('.conversation-list')).toBeHidden()
     else await expect(page.locator('.conversation-list')).toBeVisible()
     await noOverflow(page)
+    await touchTargetsMeetMinimum(page)
     await page.screenshot({ path: info.outputPath(`conversation-${width}.png`), fullPage: true })
     expect(errors).toEqual([])
   })
@@ -135,6 +153,36 @@ test('filters use documented names and preserve route navigation', async ({ page
   expect(url.searchParams.get('minSeats')).toBe('1')
   expect(url.searchParams.get('sort')).toBe('DEPARTURE')
   expect(url.searchParams.get('from')).toMatch(/^2027-01-08T.*\+08:00$/)
+})
+
+test('filter refresh keeps current results visible and retry recovers', async ({ page }) => {
+  await fixtures(page)
+  let failNextRefresh = false
+  await page.route('**/api/v1/trips?*', async route => {
+    if (route.request().method() !== 'GET') return route.continue()
+    if (failNextRefresh) {
+      failNextRefresh = false
+      return new Promise(resolve => setTimeout(() => resolve(route.fulfill({ status: 503, json: { message: '连接中断，请重试。' } })), 300))
+    }
+    if (new URL(route.request().url()).searchParams.has('origin')) {
+      return new Promise(resolve => setTimeout(() => resolve(route.fulfill({ json: { items: [{ ...trip, tripId: '103' }], nextCursor: null } })), 400))
+    }
+    return route.fulfill({ json: { items: [trip, { ...trip, tripId: '102' }], nextCursor: null } })
+  })
+  await page.goto('/trips')
+  await expect(page.locator('.trip-card')).toHaveCount(2)
+  await page.getByLabel('出发地').fill('杭州')
+  await page.getByRole('button', { name: '查找行程' }).click()
+  await expect(page.getByRole('status')).toContainText('正在更新')
+  await expect(page.locator('.trip-card')).toHaveCount(2)
+  await expect(page.locator('.trip-card')).toHaveCount(1)
+  failNextRefresh = true
+  await page.getByLabel('出发地').fill('上海')
+  await page.getByRole('button', { name: '查找行程' }).click()
+  await expect(page.getByRole('alert')).toContainText('连接中断')
+  await expect(page.locator('.trip-card')).toHaveCount(1)
+  await page.getByRole('button', { name: '重新尝试' }).click()
+  await expect(page.locator('.trip-card')).toHaveCount(1)
 })
 
 test('contact exchange requires explicit consent and keeps failed submissions unsuccessful', async ({ page }) => {

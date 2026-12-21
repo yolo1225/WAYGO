@@ -1,0 +1,237 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE mapper
+    PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN"
+    "https://mybatis.org/dtd/mybatis-3-mapper.dtd">
+<mapper namespace="com.waygo.identity.mapper.AuthMapper">
+  <resultMap id="AccountEntity" type="com.waygo.identity.entity.AccountEntity">
+    <constructor>
+      <idArg column="id" javaType="_long" />
+      <arg column="password_hash" javaType="string" />
+      <arg column="status" javaType="_int" />
+      <arg column="email_verified_at" javaType="java.sql.Timestamp" />
+    </constructor>
+  </resultMap>
+
+  <resultMap id="MailTaskEntity" type="com.waygo.identity.entity.MailTaskEntity">
+    <constructor>
+      <idArg column="id" javaType="_long" />
+      <arg column="token_id" javaType="_long" />
+      <arg column="recipient_email" javaType="string" />
+      <arg column="nonce" javaType="[B" />
+      <arg column="encrypted_token" javaType="[B" />
+      <arg column="attempts" javaType="_int" />
+      <arg column="kind" javaType="_int" />
+      <arg column="expires_at" javaType="java.sql.Timestamp" />
+      <arg column="used_at" javaType="java.sql.Timestamp" />
+    </constructor>
+  </resultMap>
+
+  <select id="findAccountIds" resultType="long">
+    SELECT id
+    FROM user_account
+    WHERE email_normalized=#{email}
+  </select>
+
+  <insert id="insertAccount">
+    INSERT INTO user_account (email_normalized,password_hash,created_at)
+    VALUES (#{email},#{passwordHash},UTC_TIMESTAMP(3))
+  </insert>
+
+  <select id="findAccountId" resultType="long">
+    SELECT id
+    FROM user_account
+    WHERE email_normalized=#{email}
+  </select>
+
+  <update id="markEmailVerified">
+    UPDATE user_account
+    SET email_verified_at=UTC_TIMESTAMP(3)
+    WHERE id=#{userId}
+  </update>
+
+  <select id="findLoginAccounts" resultMap="AccountEntity">
+    SELECT id, password_hash, status, email_verified_at
+    FROM user_account
+    WHERE email_normalized=#{email}
+  </select>
+
+  <insert id="insertSession">
+    INSERT INTO login_session (user_id,session_digest,csrf_secret,created_at,expires_at)
+    VALUES (#{userId},#{sessionDigest},#{csrfSecret},UTC_TIMESTAMP(3),#{expiresAt})
+  </insert>
+
+  <update id="updateSessionCsrfSecret">
+    UPDATE login_session
+    SET csrf_secret=#{csrfSecret}
+    WHERE session_digest=#{sessionDigest}
+  </update>
+
+  <delete id="deleteSession">
+    DELETE
+    FROM login_session
+    WHERE session_digest=#{sessionDigest}
+  </delete>
+
+  <select id="countRecentResetRequests" resultType="long">
+    SELECT COUNT(*)
+    FROM auth_token
+    WHERE kind=#{kind} AND created_at &gt; DATE_SUB(UTC_TIMESTAMP(3), INTERVAL 1 HOUR) AND user_id=(SELECT id FROM user_account WHERE email_normalized=#{email})
+  </select>
+
+  <update id="invalidateTokens">
+    UPDATE auth_token
+    SET used_at=UTC_TIMESTAMP(3)
+    WHERE user_id=#{userId} AND kind=#{kind} AND used_at IS NULL
+  </update>
+
+  <update id="updatePassword">
+    UPDATE user_account
+    SET password_hash=#{passwordHash}
+    WHERE id=#{userId}
+  </update>
+
+  <delete id="deleteUserSessions">
+    DELETE
+    FROM login_session
+    WHERE user_id=#{userId}
+  </delete>
+
+  <update id="updateGender">
+    UPDATE user_profile
+    SET gender=#{gender,jdbcType=INTEGER},updated_at=UTC_TIMESTAMP(3)
+    WHERE user_id=#{userId}
+  </update>
+
+  <select id="findPublicProfile" resultType="map">
+    SELECT CAST(a.id AS CHAR) AS userId,p.nickname,p.school,p.college,p.gender,p.avatar_key
+    FROM user_account a
+    JOIN user_profile p ON p.user_id=a.id
+    WHERE a.id=#{target} AND a.status=1 AND p.nickname IS NOT NULL AND NOT EXISTS (SELECT 1 FROM user_block b WHERE (b.actor_id=#{viewer} AND b.target_id=a.id) OR (b.actor_id=a.id AND b.target_id=#{viewer}))
+  </select>
+
+  <select id="findActiveSessionUsers" resultType="long">
+    SELECT s.user_id
+    FROM login_session s
+    JOIN user_account a ON a.id=s.user_id
+    WHERE s.session_digest=#{sessionDigest} AND s.expires_at&gt;UTC_TIMESTAMP(3) AND a.status=1
+  </select>
+
+  <select id="hasBlockBetween" resultType="boolean">
+    SELECT EXISTS(SELECT 1 FROM user_block WHERE actor_id=#{firstUser} AND target_id=#{secondUser}) OR EXISTS(SELECT 1 FROM user_block WHERE actor_id=#{secondUser} AND target_id=#{firstUser})
+  </select>
+
+  <select id="findAvatarKeys" resultType="string">
+    SELECT p.avatar_key
+    FROM user_profile p
+    JOIN user_account a ON a.id=p.user_id AND a.status=1
+    WHERE p.user_id=#{userId} AND p.avatar_key IS NOT NULL
+  </select>
+
+  <update id="updateAvatarKey">
+    UPDATE user_profile
+    SET avatar_key=#{key},updated_at=UTC_TIMESTAMP(3)
+    WHERE user_id=#{userId}
+  </update>
+
+  <select id="isEligible" resultType="boolean">
+    SELECT email_verified_at IS NOT NULL AND EXISTS (SELECT 1 FROM user_profile WHERE user_id=a.id AND nickname IS NOT NULL)
+    FROM user_account a
+    WHERE a.id=#{userId} AND a.status=1
+  </select>
+
+  <select id="findSessionCsrfSecrets" resultType="[B">
+    SELECT csrf_secret
+    FROM login_session
+    WHERE session_digest=#{sessionDigest} AND expires_at&gt;UTC_TIMESTAMP(3)
+  </select>
+
+  <select id="findOwnProfile" resultType="map">
+    SELECT CAST(a.id AS CHAR) AS userId,a.email_normalized AS email,a.email_verified_at,p.nickname,p.school,p.college,p.gender,p.avatar_key
+    FROM user_account a
+    JOIN user_profile p ON p.user_id=a.id
+    WHERE a.id=#{userId}
+  </select>
+
+  <select id="isProfileComplete" resultType="boolean">
+    SELECT EXISTS (SELECT 1 FROM user_profile WHERE user_id=#{userId} AND nickname IS NOT NULL)
+  </select>
+
+  <insert id="insertProfile">
+    INSERT INTO user_profile (user_id,updated_at)
+    VALUES (#{userId},UTC_TIMESTAMP(3))
+  </insert>
+
+  <insert id="insertScheduleLock">
+    INSERT INTO user_schedule_lock (user_id)
+    VALUES (#{userId})
+  </insert>
+
+  <insert id="insertToken">
+    INSERT INTO auth_token (user_id,kind,token_digest,expires_at,created_at)
+    VALUES (#{userId},#{kind},#{tokenDigest}, #{expiresAt},UTC_TIMESTAMP(3))
+  </insert>
+
+  <select id="findTokenId" resultType="long">
+    SELECT id
+    FROM auth_token
+    WHERE token_digest=#{tokenDigest}
+  </select>
+
+  <insert id="insertMailTask">
+    INSERT INTO mail_task (token_id,recipient_email,key_version,nonce,encrypted_token,attempts,available_at)
+    VALUES (#{tokenId},#{email},#{keyVersion},#{nonce},#{ciphertext},0,UTC_TIMESTAMP(3))
+  </insert>
+
+  <select id="lockAvailableMailTasks" resultMap="MailTaskEntity" flushCache="true">
+    SELECT m.id,m.token_id,m.recipient_email,m.nonce,m.encrypted_token,m.attempts,t.kind,t.expires_at,t.used_at
+    FROM mail_task m
+    JOIN auth_token t ON t.id=m.token_id
+    WHERE m.available_at&lt;=UTC_TIMESTAMP(3) AND m.attempts&lt;#{maxAttempts}
+    ORDER BY m.id
+    LIMIT #{batchSize}
+    FOR UPDATE SKIP LOCKED
+  </select>
+
+  <delete id="deleteMailTask">
+    DELETE
+    FROM mail_task
+    WHERE id=#{taskId}
+  </delete>
+
+  <update id="rescheduleMailTask">
+    UPDATE mail_task
+    SET attempts=attempts+1,available_at=DATE_ADD(UTC_TIMESTAMP(3),INTERVAL #{retrySeconds} SECOND)
+    WHERE id=#{taskId} AND attempts&lt;#{maxAttempts}
+  </update>
+
+  <select id="lockUnusedTokenUsers" resultType="long" flushCache="true">
+    SELECT user_id
+    FROM auth_token
+    WHERE token_digest=#{tokenDigest} AND kind=#{kind} AND used_at IS NULL AND expires_at&gt;UTC_TIMESTAMP(3) FOR UPDATE
+  </select>
+
+  <update id="markTokenUsed">
+    UPDATE auth_token
+    SET used_at=UTC_TIMESTAMP(3)
+    WHERE token_digest=#{tokenDigest} AND used_at IS NULL
+  </update>
+
+  <update id="updateNickname">
+    UPDATE user_profile
+    SET nickname=#{value,jdbcType=VARCHAR},updated_at=UTC_TIMESTAMP(3)
+    WHERE user_id=#{userId}
+  </update>
+
+  <update id="updateSchool">
+    UPDATE user_profile
+    SET school=#{value,jdbcType=VARCHAR},updated_at=UTC_TIMESTAMP(3)
+    WHERE user_id=#{userId}
+  </update>
+
+  <update id="updateCollege">
+    UPDATE user_profile
+    SET college=#{value,jdbcType=VARCHAR},updated_at=UTC_TIMESTAMP(3)
+    WHERE user_id=#{userId}
+  </update>
+
+</mapper>

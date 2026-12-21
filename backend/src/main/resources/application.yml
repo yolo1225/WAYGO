@@ -52,6 +52,7 @@ mybatis-plus:
   configuration:
     map-underscore-to-camel-case: true
     cache-enabled: false
+    local-cache-scope: statement
   global-config:
     banner: false
 

@@ -1,0 +1,626 @@
+package com.waygo.identity.service.impl;
+
+import com.waygo.identity.dto.response.AvatarResponse;
+import com.waygo.identity.dto.response.LoginResponse;
+import com.waygo.identity.dto.response.OwnProfileResponse;
+import com.waygo.identity.dto.response.PublicProfileResponse;
+import com.waygo.identity.entity.AccountEntity;
+import com.waygo.identity.entity.MailTaskEntity;
+import com.waygo.identity.mapper.AuthMapper;
+import com.waygo.identity.service.AuthService;
+import com.waygo.identity.validation.CredentialLimits;
+import com.waygo.platform.exception.ApiError;
+import com.waygo.platform.exception.ApiStatus;
+import com.waygo.platform.security.SecurityContext;
+import jakarta.servlet.http.Cookie;
+import jakarta.servlet.http.HttpServletRequest;
+import jakarta.servlet.http.HttpServletResponse;
+import java.nio.charset.StandardCharsets;
+import java.security.MessageDigest;
+import java.security.SecureRandom;
+import java.sql.Timestamp;
+import java.time.Duration;
+import java.time.Instant;
+import java.util.Base64;
+import java.util.List;
+import java.util.Map;
+import javax.crypto.Cipher;
+import javax.crypto.Mac;
+import javax.crypto.spec.GCMParameterSpec;
+import javax.crypto.spec.SecretKeySpec;
+import org.springframework.beans.factory.annotation.Value;
+import org.springframework.security.crypto.bcrypt.BCryptPasswordEncoder;
+import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Transactional;
+
+@Service
+public class AuthServiceImpl implements AuthService {
+  private static final int VERIFY_TOKEN_KIND = 1;
+  private static final int RESET_TOKEN_KIND = 2;
+  private static final int GENDER_MALE = 1;
+  private static final int GENDER_FEMALE = 2;
+  private static final int GENDER_NON_BINARY = 3;
+  private static final int GENDER_OTHER = 4;
+  private static final int CSRF_LIFETIME_HOURS = 12;
+  private static final int TOKEN_BYTES = 32;
+  private static final int NONCE_BYTES = 12;
+  private static final int GCM_TAG_BITS = 128;
+  private static final int MAX_AVATAR_BYTES = 2 * 1024 * 1024;
+  private static final int MAX_AVATAR_DIMENSION = 4096;
+  private static final int MAIL_BATCH_SIZE = 10;
+  private static final int MAIL_MAX_ATTEMPTS = 5;
+  private static final int MAIL_RETRY_SECONDS = 60;
+  private static final int NICKNAME_MAXIMUM_LENGTH = 50;
+  private static final int SCHOOL_MAXIMUM_LENGTH = 120;
+  private static final int EDITABLE_PROFILE_FIELD_COUNT = 4;
+  private static final int TOKEN_ENCRYPTION_ALGORITHM = 2;
+  private static final int SESSION_LIFETIME_DAYS = 30;
+  private static final long VERIFY_TOKEN_LIFETIME_HOURS = 24L;
+  private static final long RESET_TOKEN_LIFETIME_MINUTES = 30L;
+  private static final Map<String, Integer> GENDERS =
+      Map.of(
+          "MALE", GENDER_MALE,
+          "FEMALE", GENDER_FEMALE,
+          "NON_BINARY", GENDER_NON_BINARY,
+          "OTHER", GENDER_OTHER);
+
+  private final AuthMapper mapper;
+  private final org.springframework.mail.javamail.JavaMailSender mailSender;
+  private final BCryptPasswordEncoder passwords = new BCryptPasswordEncoder();
+  private final SecureRandom random = new SecureRandom();
+  private final byte[] encryptionKey;
+  private final String publicUrl;
+  private final boolean secureCookie;
+  private final int resetRequestLimit;
+  private final java.nio.file.Path avatars;
+
+  public AuthServiceImpl(
+      AuthMapper mapper,
+      org.springframework.mail.javamail.JavaMailSender mailSender,
+      @Value("${waygo.token-encryption-key:}") String encryptionKey,
+      @Value("${waygo.public-url}") String publicUrl,
+      @Value("${waygo.cookie-secure:true}") boolean secureCookie,
+      @Value("${waygo.reset-request-limit:5}") int resetRequestLimit,
+      @Value("${waygo.avatar-directory:.data/avatars}") String avatarDirectory) {
+    this.mapper = mapper;
+    this.mailSender = mailSender;
+    this.encryptionKey = encryptionKey.isBlank() ? null : Base64.getDecoder().decode(encryptionKey);
+    this.publicUrl = publicUrl;
+    this.secureCookie = secureCookie;
+    this.resetRequestLimit = resetRequestLimit;
+    this.avatars = java.nio.file.Path.of(avatarDirectory).toAbsolutePath().normalize();
+  }
+
+  @Override
+  public String csrf(HttpServletRequest request) {
+    String existing = cookie(request, CSRF_COOKIE);
+    if (existing != null && validCsrfSignature(existing)) return existing;
+    String token = signedCsrfToken();
+    setCookie(request, CSRF_COOKIE, token, Duration.ofHours(CSRF_LIFETIME_HOURS), true);
+    return token;
+  }
+
+  @Transactional
+  @Override
+  public void register(String email, String password) {
+    validatePassword(password);
+    String normalizedEmail = normalizeEmail(email);
+    if (!mapper.findAccountIds(normalizedEmail).isEmpty()) return;
+    String token = randomToken();
+    mapper.insertAccount(normalizedEmail, passwords.encode(password));
+    long userId = mapper.findAccountId(normalizedEmail);
+    createProfileAndSchedule(userId);
+    createToken(
+        userId,
+        VERIFY_TOKEN_KIND,
+        token,
+        Duration.ofHours(VERIFY_TOKEN_LIFETIME_HOURS),
+        normalizedEmail);
+  }
+
+  @Transactional
+  @Override
+  public void verify(String token) {
+    long userId = consumeToken(token, VERIFY_TOKEN_KIND);
+    mapper.markEmailVerified(userId);
+  }
+
+  @Transactional
+  @Override
+  public LoginResponse login(String email, String password, HttpServletRequest request) {
+    List<AccountEntity> accounts = mapper.findLoginAccounts(normalizeEmail(email));
+    AccountEntity account = accounts.isEmpty() ? null : accounts.getFirst();
+    if (account == null
+        || account.status() != 1
+        || !passwords.matches(password, account.passwordHash()))
+      throw new ApiError(ApiStatus.UNAUTHORIZED, "INVALID_CREDENTIALS", "邮箱或密码不正确");
+    String session = randomToken();
+    byte[] csrfSecret = randomBytes(TOKEN_BYTES);
+    mapper.insertSession(
+        account.id(),
+        digest(session),
+        csrfSecret,
+        Timestamp.from(Instant.now().plus(Duration.ofDays(SESSION_LIFETIME_DAYS))));
+    String csrf = signedCsrfToken();
+    setCookie(request, SESSION_COOKIE, session, Duration.ofDays(SESSION_LIFETIME_DAYS), false);
+    setCookie(request, CSRF_COOKIE, csrf, Duration.ofHours(CSRF_LIFETIME_HOURS), true);
+    mapper.updateSessionCsrfSecret(digest(csrf), digest(session));
+    return new LoginResponse(
+        Long.toString(account.id()),
+        account.emailVerifiedAt() != null,
+        profileComplete(account.id()));
+  }
+
+  @Transactional
+  @Override
+  public void logout(HttpServletRequest request) {
+    String session = cookie(request, SESSION_COOKIE);
+    if (session == null) throw new ApiError(ApiStatus.UNAUTHORIZED, "AUTH_REQUIRED", "请先登录");
+    if (mapper.deleteSession(digest(session)) == 0)
+      throw new ApiError(ApiStatus.UNAUTHORIZED, "AUTH_REQUIRED", "登录状态已失效");
+    setCookie(request, SESSION_COOKIE, "", Duration.ZERO, false);
+    setCookie(request, CSRF_COOKIE, "", Duration.ZERO, true);
+  }
+
+  @Transactional
+  @Override
+  public void requestReset(String email) {
+    String normalizedEmail = normalizeEmail(email);
+    Long count = mapper.countRecentResetRequests(RESET_TOKEN_KIND, normalizedEmail);
+    if (count != null && count >= resetRequestLimit)
+      throw new ApiError(ApiStatus.TOO_MANY_REQUESTS, "RATE_LIMITED", "请求过于频繁，请稍后再试");
+    List<Long> ids = mapper.findAccountIds(normalizedEmail);
+    if (ids.isEmpty()) return;
+    mapper.invalidateTokens(ids.getFirst(), RESET_TOKEN_KIND);
+    createToken(
+        ids.getFirst(),
+        RESET_TOKEN_KIND,
+        randomToken(),
+        Duration.ofMinutes(RESET_TOKEN_LIFETIME_MINUTES),
+        normalizedEmail);
+  }
+
+  @Transactional
+  @Override
+  public void reset(String token, String newPassword) {
+    validatePassword(newPassword);
+    long userId = consumeToken(token, RESET_TOKEN_KIND);
+    mapper.updatePassword(passwords.encode(newPassword), userId);
+    mapper.deleteUserSessions(userId);
+  }
+
+  @Override
+  public OwnProfileResponse me(HttpServletRequest request) {
+    long userId = requireSession(request);
+    return ownProfile(userId);
+  }
+
+  @Override
+  public OwnProfileResponse patchProfile(
+      HttpServletRequest request, tools.jackson.databind.JsonNode patch) {
+    long userId = requireSession(request);
+    if (patch == null || !patch.isObject() || patch.isEmpty())
+      throw invalidField("profile", "请填写资料");
+    int editableFieldCount = 0;
+    for (String field : List.of("nickname", "school", "college", "gender")) {
+      if (patch.has(field)) editableFieldCount++;
+    }
+    if (patch.size() > EDITABLE_PROFILE_FIELD_COUNT || patch.size() != editableFieldCount)
+      throw invalidField("profile", "存在不可编辑字段");
+    String nickname = field(patch, "nickname");
+    String school = field(patch, "school");
+    String college = field(patch, "college");
+    String genderValue = field(patch, "gender");
+    if (patch.has("nickname")
+        && (nickname == null || nickname.isBlank() || nickname.length() > NICKNAME_MAXIMUM_LENGTH))
+      throw invalidField("nickname", "昵称长度须为 1 到 50 个字符");
+    if (patch.has("school") && school != null && school.length() > SCHOOL_MAXIMUM_LENGTH)
+      throw invalidField("school", "学校最多 120 个字符");
+    if (patch.has("college") && college != null && college.length() > SCHOOL_MAXIMUM_LENGTH)
+      throw invalidField("college", "学院最多 120 个字符");
+    Integer gender = genderValue == null ? null : GENDERS.get(genderValue);
+    if (patch.has("gender") && genderValue != null && gender == null)
+      throw invalidField("gender", "性别选项无效");
+    if (patch.has("nickname")) mapper.updateNickname(nickname, userId);
+    if (patch.has("school")) mapper.updateSchool(nullIfEmpty(school), userId);
+    if (patch.has("college")) mapper.updateCollege(nullIfEmpty(college), userId);
+    if (patch.has("gender")) mapper.updateGender(gender, userId);
+    return ownProfile(userId);
+  }
+
+  @Override
+  public PublicProfileResponse publicProfile(HttpServletRequest request, String requestedId) {
+    long viewer = requireSession(request);
+    long target;
+    try {
+      target = Long.parseLong(requestedId);
+    } catch (NumberFormatException exception) {
+      throw new ApiError(ApiStatus.NOT_FOUND, "NOT_FOUND", "资料不存在");
+    }
+    List<Map<String, Object>> rows = mapper.findPublicProfile(target, viewer);
+    if (rows.isEmpty()) throw new ApiError(ApiStatus.NOT_FOUND, "NOT_FOUND", "资料不存在");
+    return projectProfile(rows.getFirst());
+  }
+
+  private long requireSession(HttpServletRequest request) {
+    return requireSessionValue(cookie(request, SESSION_COOKIE));
+  }
+
+  @Override
+  public void requireEligibleUser() {
+    long userId = SecurityContext.userId();
+    if (!eligible(userId)) throw new ApiError(ApiStatus.FORBIDDEN, "FORBIDDEN", "请先验证邮箱并完善昵称");
+  }
+
+  @Override
+  public long requireSessionValueForFilter(String cookie) {
+    return requireSessionValue(cookie);
+  }
+
+  @Override
+  public long publicViewer() {
+    long userId = SecurityContext.userId();
+    if (!eligible(userId)) throw new ApiError(ApiStatus.FORBIDDEN, "FORBIDDEN", "请先验证邮箱并完善昵称");
+    return userId;
+  }
+
+  @Override
+  public byte[] avatar(HttpServletRequest request, String userId) {
+    long viewer = requireSession(request);
+    long target;
+    try {
+      target = Long.parseLong(userId);
+    } catch (NumberFormatException exception) {
+      throw new ApiError(ApiStatus.NOT_FOUND, "NOT_FOUND", "头像不存在");
+    }
+    if (viewer != target) {
+      if (!eligible(viewer)) throw new ApiError(ApiStatus.FORBIDDEN, "FORBIDDEN", "请先验证邮箱并完善昵称");
+      boolean hidden = Boolean.TRUE.equals(mapper.hasBlockBetween(viewer, target));
+      if (hidden) throw new ApiError(ApiStatus.NOT_FOUND, "NOT_FOUND", "头像不存在");
+    }
+    List<String> keys = mapper.findAvatarKeys(target);
+    if (keys.isEmpty()) throw new ApiError(ApiStatus.NOT_FOUND, "NOT_FOUND", "头像不存在");
+    try {
+      return java.nio.file.Files.readAllBytes(avatarPath().resolve(keys.getFirst()));
+    } catch (java.io.IOException exception) {
+      throw new ApiError(ApiStatus.NOT_FOUND, "NOT_FOUND", "头像不存在");
+    }
+  }
+
+  @Override
+  public AvatarResponse uploadAvatar(
+      HttpServletRequest request, String filename, byte[] bytes, String contentType) {
+    long userId = requireSession(request);
+    if (bytes.length > MAX_AVATAR_BYTES)
+      throw new ApiError(ApiStatus.PAYLOAD_TOO_LARGE, "FILE_TOO_LARGE", "头像文件不能超过 2 MiB");
+    if (!"image/png".equals(contentType) && !"image/jpeg".equals(contentType))
+      throw new ApiError(
+          ApiStatus.UNSUPPORTED_MEDIA_TYPE, "UNSUPPORTED_MEDIA_TYPE", "请选择 JPEG 或 PNG 图片");
+    try {
+      var imageStream =
+          javax.imageio.ImageIO.createImageInputStream(new java.io.ByteArrayInputStream(bytes));
+      if (imageStream == null)
+        throw new ApiError(ApiStatus.BAD_REQUEST, "VALIDATION_FAILED", "图片无法读取");
+      var readers = javax.imageio.ImageIO.getImageReaders(imageStream);
+      if (!readers.hasNext())
+        throw new ApiError(ApiStatus.BAD_REQUEST, "VALIDATION_FAILED", "图片无法读取");
+      var reader = readers.next();
+      reader.setInput(imageStream, true, true);
+      if (reader.getWidth(0) > MAX_AVATAR_DIMENSION || reader.getHeight(0) > MAX_AVATAR_DIMENSION) {
+        reader.dispose();
+        imageStream.close();
+        throw new ApiError(ApiStatus.BAD_REQUEST, "VALIDATION_FAILED", "图片尺寸过大");
+      }
+      var input = reader.read(0);
+      reader.dispose();
+      imageStream.close();
+      if (input == null) throw new ApiError(ApiStatus.BAD_REQUEST, "VALIDATION_FAILED", "图片无法读取");
+      var output =
+          new java.awt.image.BufferedImage(
+              input.getWidth(), input.getHeight(), java.awt.image.BufferedImage.TYPE_INT_ARGB);
+      var graphics = output.createGraphics();
+      graphics.drawImage(input, 0, 0, null);
+      graphics.dispose();
+      java.io.ByteArrayOutputStream normalized = new java.io.ByteArrayOutputStream();
+      if (!javax.imageio.ImageIO.write(output, "PNG", normalized))
+        throw new ApiError(ApiStatus.BAD_REQUEST, "VALIDATION_FAILED", "无法处理图片");
+      String key = randomToken().replace("-", "_") + ".png";
+      java.nio.file.Files.createDirectories(avatarPath());
+      java.nio.file.Files.write(
+          avatarPath().resolve(key),
+          normalized.toByteArray(),
+          java.nio.file.StandardOpenOption.CREATE_NEW);
+      mapper.updateAvatarKey(key, userId);
+      return new AvatarResponse("/api/v1/users/" + userId + "/avatar");
+    } catch (java.io.IOException exception) {
+      throw new ApiError(ApiStatus.BAD_REQUEST, "VALIDATION_FAILED", "图片无法读取");
+    }
+  }
+
+  private java.nio.file.Path avatarPath() {
+    return avatars;
+  }
+
+  @org.springframework.scheduling.annotation.Scheduled(
+      fixedDelayString = "${WAYGO_MAIL_POLL_MILLIS:5000}")
+  public void pollMailTasks() {
+    deliverMailTasks(mailSender);
+  }
+
+  @Override
+  public boolean eligible(long userId) {
+    return Boolean.TRUE.equals(mapper.isEligible(userId));
+  }
+
+  @Override
+  public boolean csrfValid(HttpServletRequest request) {
+    String submitted = request.getHeader("X-CSRF-Token");
+    String browser = cookie(request, CSRF_COOKIE);
+    if (submitted == null
+        || browser == null
+        || !validCsrfSignature(submitted)
+        || !MessageDigest.isEqual(
+            submitted.getBytes(StandardCharsets.UTF_8), browser.getBytes(StandardCharsets.UTF_8)))
+      return false;
+    String session = cookie(request, SESSION_COOKIE);
+    if (session == null) return true;
+    List<byte[]> secrets = mapper.findSessionCsrfSecrets(digest(session));
+    return !secrets.isEmpty() && MessageDigest.isEqual(digest(submitted), secrets.getFirst());
+  }
+
+  private long requireSessionValue(String cookie) {
+    if (cookie == null) throw new ApiError(ApiStatus.UNAUTHORIZED, "AUTH_REQUIRED", "请先登录");
+    List<Long> ids = mapper.findActiveSessionUsers(digest(cookie));
+    if (ids.isEmpty()) throw new ApiError(ApiStatus.UNAUTHORIZED, "AUTH_REQUIRED", "登录状态已失效");
+    return ids.getFirst();
+  }
+
+  private OwnProfileResponse ownProfile(long userId) {
+    List<Map<String, Object>> rows = mapper.findOwnProfile(userId);
+    if (rows.isEmpty()) throw new ApiError(ApiStatus.UNAUTHORIZED, "AUTH_REQUIRED", "登录状态已失效");
+    Map<String, Object> row = rows.getFirst();
+    PublicProfileResponse profile = projectProfile(row);
+    return new OwnProfileResponse(
+        profile.userId(),
+        profile.nickname(),
+        profile.school(),
+        profile.college(),
+        profile.gender(),
+        profile.avatarUrl(),
+        (String) row.get("email"),
+        row.get("email_verified_at") != null,
+        profile.nickname() != null,
+        List.of(),
+        List.of());
+  }
+
+  private PublicProfileResponse projectProfile(Map<String, Object> row) {
+    String userId = String.valueOf(row.get("userId"));
+    String gender = null;
+    if (row.get("gender") instanceof Number number) {
+      gender =
+          GENDERS.entrySet().stream()
+              .filter(entry -> entry.getValue().equals(number.intValue()))
+              .map(Map.Entry::getKey)
+              .findFirst()
+              .orElse(null);
+    }
+    return new PublicProfileResponse(
+        userId,
+        (String) row.get("nickname"),
+        (String) row.get("school"),
+        (String) row.get("college"),
+        gender,
+        row.get("avatar_key") == null ? null : "/api/v1/users/" + userId + "/avatar");
+  }
+
+  private boolean profileComplete(long userId) {
+    return Boolean.TRUE.equals(mapper.isProfileComplete(userId));
+  }
+
+  private void createProfileAndSchedule(long userId) {
+    mapper.insertProfile(userId);
+    mapper.insertScheduleLock(userId);
+  }
+
+  private void createToken(long userId, int kind, String token, Duration lifetime, String email) {
+    if (encryptionKey == null || encryptionKey.length != TOKEN_BYTES)
+      throw new IllegalStateException(
+          "WAYGO_TOKEN_ENCRYPTION_KEY must contain 32 base64-decoded bytes");
+    mapper.insertToken(userId, kind, digest(token), Timestamp.from(Instant.now().plus(lifetime)));
+    long tokenId = mapper.findTokenId(digest(token));
+    byte[] nonce = randomBytes(NONCE_BYTES);
+    byte[] ciphertext;
+    try {
+      Cipher cipher = Cipher.getInstance("AES/GCM/NoPadding");
+      cipher.init(
+          Cipher.ENCRYPT_MODE,
+          new SecretKeySpec(encryptionKey, "AES"),
+          new GCMParameterSpec(GCM_TAG_BITS, nonce));
+      ciphertext = cipher.doFinal(token.getBytes(StandardCharsets.UTF_8));
+    } catch (Exception exception) {
+      throw new IllegalStateException("Unable to protect email delivery token", exception);
+    }
+    mapper.insertMailTask(
+        tokenId, email, Integer.toString(TOKEN_ENCRYPTION_ALGORITHM), nonce, ciphertext);
+  }
+
+  @Transactional
+  public int deliverMailTasks(org.springframework.mail.javamail.JavaMailSender sender) {
+    if (encryptionKey == null || encryptionKey.length != TOKEN_BYTES) return 0;
+    List<MailTaskEntity> tasks = mapper.lockAvailableMailTasks(MAIL_MAX_ATTEMPTS, MAIL_BATCH_SIZE);
+    for (MailTaskEntity task : tasks) {
+      if (task.usedAt() != null || task.expiresAt().toInstant().isBefore(Instant.now())) {
+        mapper.deleteMailTask(task.id());
+        continue;
+      }
+      try {
+        Cipher cipher = Cipher.getInstance("AES/GCM/NoPadding");
+        cipher.init(
+            Cipher.DECRYPT_MODE,
+            new SecretKeySpec(encryptionKey, "AES"),
+            new GCMParameterSpec(GCM_TAG_BITS, task.nonce()));
+        String token = new String(cipher.doFinal(task.ciphertext()), StandardCharsets.UTF_8);
+        String route = task.kind() == VERIFY_TOKEN_KIND ? "verify-email" : "reset-password";
+        String action = task.kind() == VERIFY_TOKEN_KIND ? "验证邮箱" : "重设密码";
+        var message = sender.createMimeMessage();
+        var helper =
+            new org.springframework.mail.javamail.MimeMessageHelper(
+                message, StandardCharsets.UTF_8.name());
+        helper.setTo(task.email());
+        helper.setSubject("WAYGO · " + action);
+        helper.setText(
+            "<p>请打开以下链接"
+                + action
+                + "。</p><p><a href=\""
+                + publicUrl
+                + "/"
+                + route
+                + "?token="
+                + java.net.URLEncoder.encode(token, StandardCharsets.UTF_8)
+                + "\">"
+                + action
+                + "</a></p><p>若你没有发起此请求，请忽略邮件。</p>",
+            true);
+        sender.send(message);
+        mapper.deleteMailTask(task.id());
+      } catch (Exception exception) {
+        int attempts = mapper.rescheduleMailTask(MAIL_RETRY_SECONDS, task.id(), MAIL_MAX_ATTEMPTS);
+        if (attempts == 0 || task.attempts() + 1 >= MAIL_MAX_ATTEMPTS)
+          mapper.deleteMailTask(task.id());
+      }
+    }
+    return tasks.size();
+  }
+
+  private long consumeToken(String token, int kind) {
+    List<Long> ids = mapper.lockUnusedTokenUsers(digest(token), kind);
+    if (ids.isEmpty()) throw new ApiError(ApiStatus.BAD_REQUEST, "TOKEN_INVALID", "链接无效或已过期");
+    int updated = mapper.markTokenUsed(digest(token));
+    if (updated != 1) throw new ApiError(ApiStatus.BAD_REQUEST, "TOKEN_INVALID", "链接无效或已过期");
+    return ids.getFirst();
+  }
+
+  private String nullIfEmpty(String value) {
+    return value != null && value.isEmpty() ? null : value;
+  }
+
+  private String field(tools.jackson.databind.JsonNode patch, String name) {
+    if (!patch.has(name) || patch.get(name).isNull()) return null;
+    if (!patch.get(name).isTextual()) throw invalidField(name, "字段格式无效");
+    return patch.get(name).asText();
+  }
+
+  private void validatePassword(String password) {
+    int length = password.getBytes(StandardCharsets.UTF_8).length;
+    if (length < CredentialLimits.PASSWORD_MINIMUM_BYTES
+        || length > CredentialLimits.PASSWORD_MAXIMUM_BYTES)
+      throw invalidField("password", "密码长度须为 8 到 72 个 UTF-8 字节");
+  }
+
+  private String normalizeEmail(String email) {
+    String normalized = email.strip().toLowerCase(java.util.Locale.ROOT);
+    if (normalized.length() > CredentialLimits.EMAIL_MAXIMUM_LENGTH
+        || !normalized.matches("[^\\s@]+@[^\\s@]+\\.[^\\s@]+"))
+      throw invalidField("email", "请输入有效邮箱地址");
+    return normalized;
+  }
+
+  private ApiError invalidField(String field, String message) {
+    return new ApiError(
+        ApiStatus.BAD_REQUEST,
+        "VALIDATION_FAILED",
+        message,
+        List.of(Map.of("field", field, "message", message)));
+  }
+
+  private String randomToken() {
+    return Base64.getUrlEncoder().withoutPadding().encodeToString(randomBytes(TOKEN_BYTES));
+  }
+
+  private String signedCsrfToken() {
+    if (encryptionKey == null || encryptionKey.length != TOKEN_BYTES)
+      throw new IllegalStateException(
+          "WAYGO_TOKEN_ENCRYPTION_KEY must contain 32 base64-decoded bytes");
+    String nonce = randomToken();
+    try {
+      Mac mac = Mac.getInstance("HmacSHA256");
+      mac.init(new SecretKeySpec(csrfSigningKey(), "HmacSHA256"));
+      return nonce
+          + "."
+          + Base64.getUrlEncoder()
+              .withoutPadding()
+              .encodeToString(mac.doFinal(nonce.getBytes(StandardCharsets.UTF_8)));
+    } catch (Exception exception) {
+      throw new IllegalStateException("Unable to sign CSRF token", exception);
+    }
+  }
+
+  private boolean validCsrfSignature(String token) {
+    if (encryptionKey == null || encryptionKey.length != TOKEN_BYTES) return false;
+    int separator = token.lastIndexOf('.');
+    if (separator <= 0 || separator == token.length() - 1) return false;
+    String nonce = token.substring(0, separator);
+    try {
+      Mac mac = Mac.getInstance("HmacSHA256");
+      mac.init(new SecretKeySpec(csrfSigningKey(), "HmacSHA256"));
+      byte[] submitted = Base64.getUrlDecoder().decode(token.substring(separator + 1));
+      return MessageDigest.isEqual(submitted, mac.doFinal(nonce.getBytes(StandardCharsets.UTF_8)));
+    } catch (Exception exception) {
+      return false;
+    }
+  }
+
+  private byte[] csrfSigningKey() {
+    byte[] context = "WAYGO CSRF signing key v1".getBytes(StandardCharsets.UTF_8);
+    byte[] material = new byte[context.length + encryptionKey.length];
+    System.arraycopy(context, 0, material, 0, context.length);
+    System.arraycopy(encryptionKey, 0, material, context.length, encryptionKey.length);
+    return digest(material);
+  }
+
+  private byte[] randomBytes(int size) {
+    byte[] bytes = new byte[size];
+    random.nextBytes(bytes);
+    return bytes;
+  }
+
+  private byte[] digest(String value) {
+    return digest(value.getBytes(StandardCharsets.UTF_8));
+  }
+
+  private byte[] digest(byte[] value) {
+    try {
+      return MessageDigest.getInstance("SHA-256").digest(value);
+    } catch (Exception exception) {
+      throw new IllegalStateException(exception);
+    }
+  }
+
+  private String cookie(HttpServletRequest request, String name) {
+    if (request.getCookies() == null) return null;
+    for (Cookie cookie : request.getCookies())
+      if (name.equals(cookie.getName())) return cookie.getValue();
+    return null;
+  }
+
+  private void setCookie(
+      HttpServletRequest request, String name, String value, Duration lifetime, boolean readable) {
+    HttpServletResponse response = (HttpServletResponse) request.getAttribute("waygo.response");
+    if (response == null)
+      response =
+          ((org.springframework.web.context.request.ServletRequestAttributes)
+                  org.springframework.web.context.request.RequestContextHolder
+                      .currentRequestAttributes())
+              .getResponse();
+    if (response == null) return;
+    org.springframework.http.ResponseCookie.ResponseCookieBuilder builder =
+        org.springframework.http.ResponseCookie.from(name, value)
+            .httpOnly(!readable)
+            .secure(secureCookie)
+            .sameSite("Lax")
+            .path("/")
+            .maxAge(lifetime);
+    response.addHeader("Set-Cookie", builder.build().toString());
+  }
+}

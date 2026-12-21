@@ -11,7 +11,7 @@ export default defineConfig({
   workers: 1,
   use: {
     baseURL,
-    channel: process.platform === 'win32' ? 'msedge' : undefined,
+    channel: 'msedge',
     viewport: { width: 390, height: 844 },
     trace: 'on',
     screenshot: 'only-on-failure',

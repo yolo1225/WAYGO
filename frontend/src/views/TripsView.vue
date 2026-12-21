@@ -36,7 +36,7 @@ watch(() => route.query, query => {
   departureFrom.value = String(query.departureFrom || ''); departureTo.value = String(query.departureTo || '')
   seats.value = String(query.minSeats || '1')
 })
-const { items: trips, loading, error, load, nextCursor } = useCollection<Trip>(() => url.value)
+const { items: trips, loading, initialized, error, load, nextCursor } = useCollection<Trip>(() => url.value)
 const activeAdvancedCount = computed(() => {
   let count = 0
   if (departureFrom.value) count++
@@ -207,43 +207,66 @@ function clear() { origin.value = ''; destination.value = ''; date.value = ''; m
           aria-hidden="true"
         />按出发时间排序</span>
       </div>
-      <Transition
-        name="state"
-        mode="out-in"
+      <FeedbackState
+        v-if="!trips.length && (!initialized || loading || error)"
+        :loading="loading"
+        :error="error"
+        title="当前没有可申请的行程"
+        description="保留你刚才选的条件，试着扩大出发时段，或看看前后一天。"
+        @retry="load()"
       >
-        <FeedbackState
-          v-if="loading && !trips.length || error || !trips.length"
-          key="feedback"
-          :loading="loading"
-          :error="error"
-          title="当前没有可申请的行程"
-          description="保留你刚才选的条件，试着扩大出发时段，或看看前后一天。"
-          @retry="load()"
+        <button
+          class="button blue"
+          @click="clear"
         >
-          <button
-            class="button blue"
-            @click="clear"
+          清除筛选
+        </button>
+      </FeedbackState>
+      <FeedbackState
+        v-else-if="!trips.length"
+        title="当前没有可申请的行程"
+        description="保留你刚才选的条件，试着扩大出发时段，或看看前后一天。"
+      >
+        <button
+          class="button blue"
+          @click="clear"
+        >
+          清除筛选
+        </button>
+      </FeedbackState>
+      <div v-else>
+        <p
+          v-if="loading"
+          class="collection-refresh"
+          role="status"
+        >
+          正在更新行程…
+        </p>
+        <p
+          v-if="error"
+          class="collection-refresh"
+          role="alert"
+        >
+          {{ error }} <button
+            class="text-button"
+            type="button"
+            @click="load()"
           >
-            清除筛选
+            重新尝试
           </button>
-        </FeedbackState>
-        <div
-          v-else
-          key="results"
+        </p>
+        <TransitionGroup
+          name="list"
+          tag="div"
+          class="trip-list"
         >
-          <TransitionGroup
-            name="list"
-            tag="div"
-            class="trip-list"
-          >
-            <TripCard
-              v-for="trip in trips"
-              :key="trip.tripId"
-              :trip="trip"
-            />
-          </TransitionGroup>
-        </div>
-      </Transition>
+          <TripCard
+            v-for="trip in trips"
+            :key="trip.tripId"
+            :trip="trip"
+          />
+        </TransitionGroup>
+      </div>
       <button
         v-if="nextCursor"
         class="button outline load-more"

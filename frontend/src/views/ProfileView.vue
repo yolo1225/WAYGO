@@ -9,6 +9,14 @@ const session = useSessionStore()
 const router = useRouter()
 const confirm = ref(false), busy = ref(false), error = ref('')
 const genders: Record<string, string> = { MALE: '男', FEMALE: '女', NON_BINARY: '非二元', OTHER: '其他' }
+const shortcuts = [
+  { to: '/my-trips', label: '我的行程', icon: 'guide-o' },
+  { to: '/my-trips?tab=drafts', label: '我的草稿', icon: 'edit' },
+  { to: '/my-applications', label: '我的申请', icon: 'todo-list-o' },
+  { to: '/messages', label: '消息', icon: 'chat-o' },
+  { to: '/notifications', label: '通知', icon: 'bell' },
+  { to: '/my-reports', label: '举报与反馈', icon: 'shield-o' },
+]
 async function logout() {
   busy.value = true; error.value = ''
   try { await apiClient.post('/auth/logout'); session.clear(); confirm.value = false; await router.replace('/login') }
@@ -58,29 +66,40 @@ async function logout() {
           </p>
         </div>
       </div>
-    </article><nav
+    </article>
+    <nav
       class="profile-links"
       aria-label="个人功能"
     >
-      <RouterLink to="/my-trips">
-        我的行程 →
-      </RouterLink><RouterLink to="/my-trips?tab=drafts">
-        我的草稿 →
-      </RouterLink><RouterLink to="/my-applications">
-        我的申请 →
-      </RouterLink><RouterLink to="/messages">
-        消息 →
-      </RouterLink><RouterLink to="/notifications">
-        通知 →
-      </RouterLink><RouterLink to="/my-reports">
-        举报与反馈 →
-      </RouterLink><button
-        class="text-button"
+      <RouterLink
+        v-for="shortcut in shortcuts"
+        :key="shortcut.to"
+        class="profile-shortcut"
+        :to="shortcut.to"
+      >
+        <van-icon
+          :name="shortcut.icon"
+          class="shortcut-icon"
+          aria-hidden="true"
+        />
+        <span>{{ shortcut.label }}</span>
+        <van-icon
+          name="arrow"
+          class="shortcut-arrow"
+          aria-hidden="true"
+        />
+      </RouterLink>
+    </nav>
+    <div class="profile-session-actions">
+      <button
+        class="text-button logout-button"
+        type="button"
         @click="confirm = true"
       >
         退出登录
       </button>
-    </nav><ConfirmDialog
+    </div>
+    <ConfirmDialog
       :open="confirm"
       title="退出登录"
       :busy="busy"
@@ -98,3 +117,78 @@ async function logout() {
     </ConfirmDialog>
   </section>
 </template>
+
+<style scoped>
+.profile-links {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 8px;
+  margin-block-start: 16px;
+}
+
+.profile-shortcut {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 8px;
+  min-block-size: 56px;
+  padding: 8px;
+  border: 1px solid var(--waygo-outline);
+  border-radius: 10px;
+  background: var(--waygo-surface);
+  color: var(--waygo-ink);
+  font-size: 0.875rem;
+  font-weight: 600;
+}
+
+.profile-shortcut:hover {
+  border-color: var(--waygo-outline-strong);
+  background: var(--waygo-surface-soft);
+  color: var(--waygo-primary-deep);
+  text-decoration: none;
+}
+
+.shortcut-icon {
+  display: grid;
+  place-items: center;
+  inline-size: 28px;
+  block-size: 28px;
+  border-radius: 6px;
+  background: var(--waygo-primary-container);
+  color: var(--waygo-primary-deep);
+  font-size: 1rem;
+}
+
+.shortcut-arrow {
+  color: var(--waygo-muted);
+  font-size: 0.75rem;
+}
+
+.profile-session-actions {
+  display: flex;
+  justify-content: flex-end;
+  margin-block-start: 8px;
+}
+
+.logout-button {
+  border-radius: 8px;
+  color: var(--waygo-muted);
+}
+
+.logout-button:hover {
+  background: var(--waygo-error-soft);
+  color: var(--waygo-error);
+}
+
+.profile-shortcut:focus-visible,
+.logout-button:focus-visible {
+  outline: 3px solid var(--waygo-primary);
+  outline-offset: 2px;
+}
+
+@media (max-width: 599px) {
+  .profile-links {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+</style>

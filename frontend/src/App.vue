@@ -131,7 +131,6 @@ onBeforeUnmount(() => window.visualViewport?.removeEventListener('resize', updat
       <RouterView v-slot="{ Component, route: viewRoute }">
         <Transition
           :name="transitionName"
-          mode="out-in"
         >
           <component
             :is="Component"

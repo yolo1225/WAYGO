@@ -125,7 +125,7 @@ onBeforeUnmount(() => { disposed = true; connectionGeneration++; generation++; s
         <template v-if="id">
           <header class="chat-head">
             <RouterLink
-              class="mobile-back"
+              class="icon-button mobile-back"
               to="/messages"
               aria-label="返回会话列表"
             >

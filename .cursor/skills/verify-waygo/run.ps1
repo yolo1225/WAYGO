@@ -11,6 +11,7 @@ if ($env:OS -eq 'Windows_NT') {
     $env:TMP = $env:TEMP
 }
 $testArgs = @('test', '--config', $config)
+if ($Journey -eq 'design' -and $env:WAYGO_UPDATE_SNAPSHOTS -eq '1') { $testArgs += @('--update-snapshots', 'all') }
 if ($Journey -eq 'issue1') {
     $target = if ($env:WAYGO_ISSUE1_API) { $env:WAYGO_ISSUE1_API } else { 'http://localhost:8080' }
     $uri = [uri]$target

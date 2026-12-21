@@ -35,3 +35,21 @@ jobs:
             backend/target/*-reports/TEST-*.xml
             backend/target/*.jar
             frontend/dist
+
+  frontend-edge:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22.22.0'
+          cache: npm
+          cache-dependency-path: |
+            frontend/package-lock.json
+            .cursor/skills/verify-waygo/package-lock.json
+      - name: Install frontend dependencies
+        run: npm ci --prefix frontend
+      - name: Install visual verification dependencies
+        run: npm ci --prefix .cursor/skills/verify-waygo
+      - name: Verify frontend in Edge
+        run: ./.cursor/skills/verify-waygo/run.ps1 design

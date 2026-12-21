@@ -113,7 +113,7 @@ async function publish() {
         />我的行程
       </RouterLink><span>{{ editing ? '编辑行程' : '发布行程' }}</span><button
         v-if="!editing"
-        class="task-heading-save"
+        class="text-button"
         type="button"
         :disabled="busy"
         @click="saveDraft"
