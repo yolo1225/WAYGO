@@ -5,9 +5,11 @@
 | [登录](login.md) | 登录 API 和受保护路由 |
 | [注册](registration.md) | 邮箱和密码注册以及浏览器邮件验证 |
 | [主导航与行程](navigation.md) | 三个主导航入口保留目标并跳转登录 |
-| [邮箱验证与重置](account-recovery.md) | 邮件链接和密码重置 API 由独立 Issue #1 验收覆盖 |
+| [密码重设](account-recovery.md) | 密码重设邮件链接和 API 由独立 Issue #1 验收覆盖 |
 
 [Issue #1 账号认证与个人资料验收流程](issue1-auth-profile.md)覆盖 A01–A03、接口准入以及真实 API 联调。
+
+Issue #2 的地图分为 [行程草稿](issue2-drafts.md)、[行程发布](issue2-publish.md)以及[大厅搜索与详情](issue2-hall.md)。运行 `run.ps1 issue2` 执行真实浏览器登录、草稿保存、发布及行程读回验收。
 
 ## 响应式设计回归
 

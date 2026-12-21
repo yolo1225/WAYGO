@@ -37,7 +37,7 @@ const backTarget = computed(() => {
 })
 function updateKeyboard() { keyboardOpen.value = Boolean(window.visualViewport && window.innerHeight - window.visualViewport.height > 150) }
 watch(() => route.fullPath, (toPath, fromPath) => {
-  if (session.profile?.profileComplete) void notifications.refresh()
+  if (session.account?.profileComplete) void notifications.refresh()
   if (!fromPath) return
   const taskPattern = /^\/(trips\/.+|messages\/.+|profile\/edit|users\/)/
   const toTask = taskPattern.test(toPath)
@@ -46,7 +46,7 @@ watch(() => route.fullPath, (toPath, fromPath) => {
   else if (!toTask && fromTask) transitionName.value = 'route-back'
   else transitionName.value = 'route-tab'
 })
-watch(() => session.profile?.userId, userId => { notifications.clear(); if (userId) void notifications.refresh() }, { immediate: true })
+watch(() => session.account?.userId, userId => { notifications.clear(); if (userId) void notifications.refresh() }, { immediate: true })
 onMounted(() => window.visualViewport?.addEventListener('resize', updateKeyboard))
 onBeforeUnmount(() => window.visualViewport?.removeEventListener('resize', updateKeyboard))
 </script>
@@ -76,7 +76,7 @@ onBeforeUnmount(() => window.visualViewport?.removeEventListener('resize', updat
         <RouterLink
           class="wordmark"
           :class="{ 'task-wordmark': isTask }"
-          :to="session.profile ? '/trips' : '/login'"
+          :to="session.account ? '/trips' : '/login'"
           aria-label="WAYGO 首页"
         >
           <b aria-hidden="true"><van-icon name="arrow-up" /></b><span>WAYGO</span>

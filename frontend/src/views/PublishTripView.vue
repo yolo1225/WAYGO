@@ -3,10 +3,12 @@ import { computed, onBeforeUnmount, reactive, ref, watch } from 'vue'
 import { onBeforeRouteLeave, useRoute, useRouter } from 'vue-router'
 import { apiClient } from '../api/client'
 import { apiError } from '../composables/useCollection'
+import { useSessionStore } from '../stores/session'
 import ConfirmDialog from '../components/ConfirmDialog.vue'
 import FeedbackState from '../components/FeedbackState.vue'
 import SlidePanel from '../components/SlidePanel.vue'
 const route = useRoute(), router = useRouter()
+const session = useSessionStore()
 const form = reactive({ origin: '', destination: '', timeMode: 'WINDOW', departureStart: '', departureEnd: '', arrivalDeadline: '', travelMode: 'TAXI', desiredCompanions: 2, passengerSeats: 2, notes: '', costNotes: '' })
 const editing = computed(() => !!route.params.id)
 const loading = ref(false), busy = ref(false), error = ref(''), status = ref(''), confirming = ref(false), locked = ref(false), loadFailed = ref(false)
@@ -43,7 +45,7 @@ function beforeUnload(event: BeforeUnloadEvent) {
 window.addEventListener('beforeunload', beforeUnload)
 onBeforeUnmount(() => { window.removeEventListener('beforeunload', beforeUnload); resolveLeave?.(false) })
 onBeforeRouteLeave(async to => {
-  if (!isDirty.value || allowLeave) return true
+  if (!isDirty.value || allowLeave || (!session.account && to.path === '/login')) return true
   leaveTarget.value = to.fullPath
   leavePrompt.value = true
   const allowed = await new Promise<boolean>(resolve => { resolveLeave = resolve })

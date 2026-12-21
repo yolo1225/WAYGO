@@ -1,4 +1,4 @@
-import axios from 'axios'
+import axios, { type InternalAxiosRequestConfig } from 'axios'
 
 export const apiClient = axios.create({
   baseURL: '/api/v1',
@@ -6,53 +6,92 @@ export const apiClient = axios.create({
   headers: { Accept: 'application/json' },
 })
 
-let cachedCsrfToken: string | null = null
-let csrfInflight: Promise<string> | null = null
+interface CsrfContext {
+  token: string
+  userId: string | null
+}
+
+interface SessionRequestConfig extends InternalAxiosRequestConfig {
+  sessionVersion?: number
+  csrfRequest?: Promise<CsrfContext>
+  csrfRetried?: boolean
+}
+
+let sessionVersion = 0
+let csrfRequest: Promise<CsrfContext> | null = null
+let session: { userId: () => string | undefined; expire: () => void } | undefined
+
+export function setSessionHandlers(handlers: NonNullable<typeof session>) {
+  session = handlers
+}
 
 export function clearCsrfToken() {
-  cachedCsrfToken = null
-  csrfInflight = null
+  csrfRequest = null
 }
 
-async function getCsrfToken(): Promise<string> {
-  if (cachedCsrfToken) return cachedCsrfToken
-  if (!csrfInflight) {
-    csrfInflight = apiClient
-      .get<{ token: string }>('/auth/csrf')
-      .then(res => {
-        cachedCsrfToken = res.data.token
-        return cachedCsrfToken
+function sessionChanged() {
+  sessionVersion++
+  clearCsrfToken()
+}
+
+function getCsrfContext(): Promise<CsrfContext> {
+  if (!csrfRequest) {
+    const request = apiClient
+      .get<CsrfContext>('/auth/csrf')
+      .then(response => response.data)
+      .catch(error => {
+        if (csrfRequest === request) clearCsrfToken()
+        throw error
       })
-      .finally(() => {
-        csrfInflight = null
-      })
+    csrfRequest = request
   }
-  return csrfInflight
+  return csrfRequest
 }
 
-apiClient.interceptors.request.use(async config => {
+apiClient.interceptors.request.use(async (config: SessionRequestConfig) => {
+  config.sessionVersion ??= sessionVersion
+  if (config.sessionVersion !== sessionVersion) throw new Error('登录状态已变更，请重试。')
   if (config.method && !['get', 'head', 'options'].includes(config.method.toLowerCase())) {
-    const token = await getCsrfToken()
-    config.headers.set('X-CSRF-Token', token)
+    const request = getCsrfContext()
+    config.csrfRequest = request
+    const context = await request
+    if (config.sessionVersion !== sessionVersion) throw new Error('登录状态已变更，请重试。')
+    const currentUser = session?.userId()
+    if (currentUser && currentUser !== context.userId) {
+      sessionChanged()
+      session?.expire()
+      throw new Error('登录状态已变更，请重新登录。')
+    }
+    config.headers.set('X-CSRF-Token', context.token)
   }
   return config
 })
 
 apiClient.interceptors.response.use(
-  response => response,
-  async error => {
-    const status = error?.response?.status
-    const config = error?.config as (typeof error.config & { _csrfRetried?: boolean }) | undefined
-    if (status === 403 && config && !config._csrfRetried && config.url !== '/auth/csrf') {
-      clearCsrfToken()
-      config._csrfRetried = true
-      const token = await getCsrfToken()
-      config.headers.set('X-CSRF-Token', token)
-      return apiClient.request(config)
+  response => {
+    if (
+      response.config.method === 'post'
+      && ['/auth/login', '/auth/logout', '/auth/password/reset'].includes(response.config.url ?? '')
+    ) sessionChanged()
+    return response
+  },
+  error => {
+    if (!axios.isAxiosError<{ code: string }>(error)) throw error
+    const { response } = error
+    const config = error.config as SessionRequestConfig | undefined
+    if (config && config.sessionVersion === sessionVersion) {
+      if (response?.status === 403 && response.data?.code === 'CSRF_INVALID' && config.csrfRequest) {
+        if (config.csrfRequest === csrfRequest) clearCsrfToken()
+        if (!config.csrfRetried) {
+          config.csrfRetried = true
+          return apiClient.request(config)
+        }
+      }
+      if (response?.status === 401 && response.data?.code === 'AUTH_REQUIRED') {
+        sessionChanged()
+        session?.expire()
+      }
     }
-    if (status === 401) {
-      clearCsrfToken()
-    }
-    return Promise.reject(error)
+    throw error
   },
 )

@@ -172,9 +172,9 @@ onBeforeUnmount(() => { disposed = true; connectionGeneration++; generation++; s
                 </p><div
                   v-else
                   class="message"
-                  :class="{ outgoing: message.senderId === session.profile?.userId }"
+                  :class="{ outgoing: message.senderId === session.account?.userId }"
                 >
-                  <small>{{ message.senderId === session.profile?.userId ? '我' : `成员 #${message.senderId}` }} · {{ timeLabel(message.createdAt) }}</small><p>{{ message.kind === 'CARD' ? '联系方式卡片需单独授权查看，当前页面不展开私密内容。' : message.text }}</p>
+                  <small>{{ message.senderId === session.account?.userId ? '我' : `成员 #${message.senderId}` }} · {{ timeLabel(message.createdAt) }}</small><p>{{ message.kind === 'CARD' ? '联系方式卡片需单独授权查看，当前页面不展开私密内容。' : message.text }}</p>
                 </div>
               </template>
             </TransitionGroup>

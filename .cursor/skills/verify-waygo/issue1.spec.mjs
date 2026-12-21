@@ -1,7 +1,7 @@
 import { randomUUID } from 'node:crypto'
 import { test, expect } from '@playwright/test'
 
-async function registrationBrowser({ page, stack }, info) {
+async function registrationBrowser({ page }, info) {
   const sharePath = '/trips/11'
   await page.goto(sharePath)
   await expect.poll(() => new URL(page.url()).searchParams.get('redirect')).toBe(sharePath)
@@ -9,12 +9,16 @@ async function registrationBrowser({ page, stack }, info) {
   await page.getByRole('link', { name: '还没有账号？注册' }).click()
   await expect(page.getByRole('heading', { name: '注册', exact: true })).toBeVisible()
 
-  // A01 sets the nickname after email verification.
   const email = 'a01-' + randomUUID() + '@example.com'
-  await page.getByLabel('邮箱').fill(email)
+  const emailInput = page.getByLabel('邮箱')
+  await emailInput.fill('invalid-email')
   await page.getByLabel('密码').fill('WaygoFixture123')
+  await page.getByRole('button', { name: '继续', exact: true }).click()
+  await expect(page.locator('input[type="email"]:invalid')).toBeVisible()
+  await expect(page).toHaveURL(/\/register\?redirect=/)
+  await emailInput.fill(email)
   await page.screenshot({ path: info.outputPath('registration-before-submit.png') })
-  await expect(page.locator('form :invalid'), '注册只需邮箱和密码，昵称应在验证邮箱后设置').toHaveCount(0)
+  await expect(page.locator('form :invalid'), '注册只需邮箱和密码').toHaveCount(0)
 
   const [response] = await Promise.all([
     page.waitForResponse(
@@ -27,11 +31,8 @@ async function registrationBrowser({ page, stack }, info) {
   expect(response.status()).toBe(202)
   expect(await response.json()).toMatchObject({ accepted: true })
 
-  const verification = await stack.delivery(email, '/verify-email')
-  await page.goto('/verify-email?token=' + encodeURIComponent(verification.token))
-  await page.getByRole('button', { name: '确认验证邮箱' }).click()
-  await expect(page.getByRole('status')).toContainText('邮箱验证成功')
-  await page.getByRole('link', { name: '前往登录' }).click()
+  await expect(page.getByRole('status')).toContainText('账号已创建，请使用邮箱和密码登录')
+  await page.getByRole('link', { name: '已有账号？登录', exact: true }).click()
   await page.getByLabel('邮箱').fill(email)
   await page.getByLabel('密码').fill('WaygoFixture123')
   await page.getByRole('button', { name: '登录并继续' }).click()
@@ -42,7 +43,7 @@ async function registrationBrowser({ page, stack }, info) {
   await expect(page.getByRole('alert')).toContainText('当前不可见')
 }
 
-async function passwordResetBrowser({ page, stack }) {
+async function passwordResetBrowser({ page, stack, resetToken }) {
   const owner = await readyUser(stack, '找回浏览器验收')
   await page.goto('/login')
   await page.getByRole('link', { name: '忘记密码？' }).click()
@@ -50,8 +51,8 @@ async function passwordResetBrowser({ page, stack }) {
   await page.getByRole('button', { name: '发送重设邮件' }).click()
   await expect(page.getByRole('status')).toContainText('重设密码邮件已发送')
 
-  const reset = await stack.delivery(owner.email, '/reset-password', [owner.verification.id])
-  await page.goto('/reset-password?token=' + encodeURIComponent(reset.token))
+  const token = await resetToken(owner.email)
+  await page.goto('/reset-password?token=' + encodeURIComponent(token))
   await page.getByLabel('新密码').fill(newPassword)
   await page.getByRole('button', { name: '保存新密码' }).click()
   await expect(page).toHaveURL(/\/login$/)
@@ -59,6 +60,25 @@ async function passwordResetBrowser({ page, stack }) {
   await page.getByLabel('密码').fill(newPassword)
   await page.getByRole('button', { name: '登录并继续' }).click()
   await expect(page).toHaveURL(/\/trips$/)
+
+  await page.getByRole('link', { name: '我的', exact: true }).click()
+  await page.getByRole('link', { name: '编辑资料', exact: true }).click()
+  await page.getByLabel('昵称').fill('修改后的昵称')
+  await page.getByRole('button', { name: '保存资料' }).click()
+  await expect(page).toHaveURL(/\/profile$/)
+  await expect(page.getByRole('heading', { name: '修改后的昵称', exact: true })).toBeVisible()
+
+  await page.getByRole('button', { name: '退出登录', exact: true }).click()
+  await page.getByRole('dialog', { name: '退出登录' })
+    .getByRole('button', { name: '退出登录', exact: true }).click()
+  await expect(page).toHaveURL(/\/login$/)
+  await read(page.request, '/me', 401, 'AUTH_REQUIRED')
+  await page.getByLabel('邮箱').fill(owner.email)
+  await page.getByLabel('密码').fill(newPassword)
+  await page.getByRole('button', { name: '登录并继续' }).click()
+  await expect(page).toHaveURL(/\/trips$/)
+  await page.getByRole('link', { name: '我的', exact: true }).click()
+  await expect(page.getByRole('heading', { name: '修改后的昵称', exact: true })).toBeVisible()
 }
 
 const prefix = '/api/v1'
@@ -85,7 +105,6 @@ async function checked(response, status, code) {
 const apiTest = test.extend({
   stack: async ({ playwright }, use) => {
     const origin = localOrigin(process.env.WAYGO_ISSUE1_API, 'http://localhost:8080')
-    const mailOrigin = localOrigin(process.env.WAYGO_ISSUE1_MAIL, 'http://localhost:8026')
     const contexts = []
     async function session(baseURL = origin) {
       const context = await playwright.request.newContext({ baseURL, timeout: 5000 })
@@ -96,32 +115,32 @@ const apiTest = test.extend({
       const probe = await session()
       const health = await checked(await probe.get('/actuator/health'), 200)
       expect(health).toMatchObject({ status: 'UP' })
-      const mail = await session(mailOrigin)
-      async function messages(email) {
-        const data = await checked(await mail.get('/api/v1/search', { params: { query: 'to:' + email } }), 200)
-        return data.messages.filter(message => message.To.some(recipient => recipient.Address === email))
-      }
-      async function delivery(email, route, excluded = []) {
-        let id
-        await expect.poll(async () => {
-          id = (await messages(email)).find(message => !excluded.includes(message.ID))?.ID
-          return Boolean(id)
-        }, { timeout: 15000, message: '测试收件箱应收到发给此独立账号的邮件' }).toBe(true)
-        const message = await checked(await mail.get('/api/v1/message/' + encodeURIComponent(id)), 200)
-        const urls = (message.Text + ' ' + message.HTML).match(/https?:\/\/[^\s<>"']+/g) ?? []
-        const token = urls.map(raw => new URL(raw.replaceAll('&amp;', '&')))
-          .find(url => url.pathname === route && url.searchParams.has('token'))?.searchParams.get('token')
-        expect(Boolean(token), '邮件应包含 ' + route + ' 的 token 链接').toBe(true)
-        return { token, id }
-      }
-      await use({ session, delivery })
+      await use({ session })
     } finally {
       await Promise.all(contexts.map(context => context.dispose()))
     }
   },
+  resetToken: async ({ stack }, use) => {
+    const mailOrigin = localOrigin(process.env.WAYGO_ISSUE1_MAIL, 'http://localhost:8026')
+    const mail = await stack.session(mailOrigin)
+    await use(async (email) => {
+      let id
+      await expect.poll(async () => {
+        const data = await checked(await mail.get('/api/v1/search', { params: { query: 'to:' + email } }), 200)
+        id = data.messages.find(message => message.To.some(recipient => recipient.Address === email))?.ID
+        return Boolean(id)
+      }, { timeout: 15000, message: '测试收件箱应收到发给此独立账号的密码重设邮件' }).toBe(true)
+      const message = await checked(await mail.get('/api/v1/message/' + encodeURIComponent(id)), 200)
+      const urls = (message.Text + ' ' + message.HTML).match(/https?:\/\/[^\s<>"']+/g) ?? []
+      const token = urls.map(raw => new URL(raw.replaceAll('&amp;', '&')))
+        .find(url => url.pathname === '/reset-password' && url.searchParams.has('token'))?.searchParams.get('token')
+      expect(token, '邮件应包含密码重设令牌链接').toBeTruthy()
+      return token
+    })
+  },
 })
 
-apiTest('issue1 A01 browser registration verifies email and restores shared destination', registrationBrowser)
+test('issue1 A01 browser validates email format and restores shared destination after signup', registrationBrowser)
 
 const read = async (ctx, path, status = 200, code) =>
   checked(await ctx.get(prefix + path, { maxRedirects: 0 }), status, code)
@@ -146,47 +165,60 @@ const login = (ctx, email, pwd = password, status = 200, code) =>
 async function readyUser(stack, nickname) {
   const ctx = await stack.session()
   const email = await register(ctx)
-  const verification = await stack.delivery(email, '/verify-email')
-  await write(ctx, 'POST', '/auth/verify', { token: verification.token }, 204)
   const { userId } = await login(ctx, email)
   await write(ctx, 'PATCH', '/me/profile', { nickname }, 200)
-  return { ctx, email, userId, verification }
+  return { ctx, email, userId }
 }
 
 apiTest('issue1 A02 browser requests a reset email and logs in with the replacement password', passwordResetBrowser)
 
-apiTest('issue1 A01 API gates unauthenticated, unverified and incomplete users', async ({ stack }) => {
+apiTest('issue1 A01 API validates email format and grants access after nickname setup', async ({ stack }) => {
   const ctx = await stack.session()
   await read(ctx, '/trips', 401, 'AUTH_REQUIRED')
   await read(ctx, '/trips/11', 401, 'AUTH_REQUIRED')
   await checked(await ctx.post(prefix + '/auth/register', { data: { email: 'missing-csrf@example.com', password } }), 403, 'CSRF_INVALID')
+  const invalid = await write(ctx, 'POST', '/auth/register', { email: 'invalid-email', password }, 400, 'VALIDATION_FAILED')
+  expect(invalid.fieldErrors).toContainEqual(expect.objectContaining({ field: 'email' }))
   const email = await register(ctx)
-  expect(await login(ctx, email)).toMatchObject({ emailVerified: false, profileComplete: false })
+  const { token: anonymousCsrf } = await read(ctx, '/auth/csrf')
+  const { userId, ...loginFields } = await login(ctx, email)
+  expect(userId).toEqual(expect.any(String))
+  expect(loginFields).toEqual({ profileComplete: false })
   await read(ctx, '/trips', 403, 'FORBIDDEN')
   await read(ctx, '/trips/11', 403, 'FORBIDDEN')
-  const { token } = await stack.delivery(email, '/verify-email')
-  await write(ctx, 'POST', '/auth/verify', { token }, 204)
-  await write(ctx, 'POST', '/auth/verify', { token }, 400, 'TOKEN_INVALID')
-  expect(await read(ctx, '/me')).toMatchObject({ emailVerified: true, profileComplete: false, nickname: null })
-  await read(ctx, '/trips', 403, 'FORBIDDEN')
-  await write(ctx, 'PATCH', '/me/profile', { nickname: '验收小林', school: '其他学校' }, 200)
-  expect(await read(ctx, '/me')).toMatchObject({ profileComplete: true, nickname: '验收小林', school: '其他学校', college: null })
+  expect(await read(ctx, '/me')).toMatchObject({
+    userId, email, emailVerified: false, profileComplete: false, nickname: null,
+  })
+  await checked(await ctx.patch(prefix + '/me/profile', {
+    data: { nickname: '应被拒绝' }, headers: { 'X-CSRF-Token': anonymousCsrf },
+  }), 403, 'CSRF_INVALID')
+  const csrfResponse = await ctx.get(prefix + '/auth/csrf')
+  expect(csrfResponse.headers()['cache-control']).toBe('no-store')
+  const { token } = await checked(csrfResponse, 200)
+  expect(token).not.toBe(anonymousCsrf)
+  await checked(await ctx.patch(prefix + '/me/profile', {
+    data: { nickname: '验收小林', school: '其他学校' }, headers: { 'X-CSRF-Token': token },
+  }), 200)
+  expect(await read(ctx, '/auth/csrf')).toEqual({ token, userId })
+  expect(await read(ctx, '/me')).toMatchObject({ emailVerified: false, profileComplete: true, nickname: '验收小林', school: '其他学校', college: null })
+  expect(await login(ctx, email)).toEqual({ userId, profileComplete: true })
+  expect((await read(ctx, '/auth/csrf')).token).not.toBe(token)
   expect(await read(ctx, '/trips')).toMatchObject({ items: expect.any(Array) })
 })
 
-apiTest('issue1 A02 API reset invalidates old password and sessions, logout revokes access', async ({ stack }) => {
+apiTest('issue1 A02 API reset invalidates old password and sessions, logout revokes access', async ({ stack, resetToken }) => {
   const owner = await readyUser(stack, '重置验收')
   const guest = await stack.session()
   expect(await write(guest, 'POST', '/auth/password/reset-request', { email: owner.email }, 202)).toMatchObject({ accepted: true })
-  const { token } = await stack.delivery(owner.email, '/reset-password', [owner.verification.id])
+  const token = await resetToken(owner.email)
   await write(guest, 'POST', '/auth/password/reset', { token, newPassword }, 204)
   await write(guest, 'POST', '/auth/password/reset', { token, newPassword }, 400, 'TOKEN_INVALID')
   await read(owner.ctx, '/me', 401, 'AUTH_REQUIRED')
-  await login(guest, owner.email, password, 401, 'INVALID_CREDENTIALS')
-  await login(guest, owner.email, newPassword)
-  await read(guest, '/trips')
-  await write(guest, 'POST', '/auth/logout', undefined, 204)
-  await read(guest, '/trips', 401, 'AUTH_REQUIRED')
+  await login(owner.ctx, owner.email, password, 401, 'INVALID_CREDENTIALS')
+  await login(owner.ctx, owner.email, newPassword)
+  await read(owner.ctx, '/trips')
+  await write(owner.ctx, 'POST', '/auth/logout', undefined, 204)
+  await read(owner.ctx, '/trips', 401, 'AUTH_REQUIRED')
 })
 
 apiTest('issue1 A03 API owner edits persist and peer sees only public fields', async ({ stack }) => {

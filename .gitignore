@@ -21,6 +21,15 @@ Thumbs.db
 .env
 .env.*
 !.env.example
+*.pem
+*.key
+
+# Local release and archive artifacts
+*.jar
+*.tar
+*.tar.gz
+*.zip
+waygo-release/
 
 # Test reports and local database volumes
 test-results/

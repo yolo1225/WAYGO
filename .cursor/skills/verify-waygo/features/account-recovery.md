@@ -1,8 +1,8 @@
-# 邮箱验证与重置
+# 密码重设
 
 ## Sub-features
 
-打开邮件中的一次性邮箱验证或密码重置链接，提交后显示结果并提供返回登录入口。
+打开邮件中的一次性密码重设链接，提交后显示结果并提供返回登录入口。
 
 ## How to get to it (user POV)
 
@@ -10,7 +10,7 @@
 
 ## Driving it with Playwright
 
-运行 `& ./.cursor/skills/verify-waygo/run.ps1 issue1` 检查 Mailpit 收到的真实验证和重置邮件、令牌一次性消费、密码更改以及原会话失效。
+运行 `& ./.cursor/skills/verify-waygo/run.ps1 issue1` 检查 Mailpit 收到的密码重设邮件、令牌一次性消费、密码更改以及原会话失效。
 
 ## Gotchas
 

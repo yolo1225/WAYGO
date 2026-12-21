@@ -11,8 +11,8 @@ import NotificationsView from '../views/NotificationsView.vue'
 import ReportsView from '../views/ReportsView.vue'
 import ProfileView from '../views/ProfileView.vue'
 import UnavailableView from '../views/UnavailableView.vue'
-const guest = ['/login','/register','/verify-email','/reset-password','/forgot-password']
-const accountRoutes: Array<[string, string]> = [['/login', '登录'], ['/register', '注册'], ['/verify-email', '邮箱验证'], ['/reset-password', '重置密码'], ['/forgot-password', '找回密码'], ['/profile/setup', '完善资料'], ['/profile/edit', '编辑个人资料']]
+const guest = ['/login','/register','/reset-password','/forgot-password']
+const accountRoutes: Array<[string, string]> = [['/login', '登录'], ['/register', '注册'], ['/reset-password', '重置密码'], ['/forgot-password', '找回密码'], ['/profile/setup', '完善资料'], ['/profile/edit', '编辑个人资料']]
 export const routes: RouteRecordRaw[] = [
   { path: '/', redirect: '/trips' },
   { path: '/trips', component: TripsView, meta: { title: '发现行程' } },

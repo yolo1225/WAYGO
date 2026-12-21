@@ -47,7 +47,7 @@ const states:Record<string,string>={PENDING:'待同意',ACCEPTED:'已同意',REJ
       class="applicant"
     >
       <b>{{ member.nickname || `成员 #${member.userId}` }}</b><span class="badge">{{ member.role==='OWNER'?'发布者':'同行者' }}</span><button
-        v-if="member.userId!==session.profile?.userId"
+        v-if="member.userId!==session.account?.userId"
         class="text-button"
         @click="confirm(`/trips/${tripId}/contact-requests`,'向这位同行者申请交换联系方式？',{recipientId:member.userId})"
       >
@@ -75,7 +75,7 @@ const states:Record<string,string>={PENDING:'待同意',ACCEPTED:'已同意',REJ
       class="applicant"
     >
       <b>请求 #{{ item.requestId }} · {{ states[item.status] || item.status }}</b><div class="action-row">
-        <template v-if="item.status==='PENDING' && item.recipientId===session.profile?.userId">
+        <template v-if="item.status==='PENDING' && item.recipientId===session.account?.userId">
           <button
             class="button primary"
             @click="confirm(`/contact-requests/${item.requestId}/accept`,'同意交换请求？')"
@@ -88,7 +88,7 @@ const states:Record<string,string>={PENDING:'待同意',ACCEPTED:'已同意',REJ
             拒绝
           </button>
         </template><button
-          v-if="item.status==='ACCEPTED' && !item.cards.some(card=>card.senderId===session.profile?.userId)"
+          v-if="item.status==='ACCEPTED' && !item.cards.some(card=>card.senderId===session.account?.userId)"
           class="button outline"
           @click="shareId=item.requestId"
         >
@@ -98,7 +98,7 @@ const states:Record<string,string>={PENDING:'待同意',ACCEPTED:'已同意',REJ
           :key="card.cardId"
         >
           <button
-            v-if="card.senderId===session.profile?.userId"
+            v-if="card.senderId===session.account?.userId"
             class="text-button"
             @click="confirm(`/contact-cards/${card.cardId}`,'撤回这张联系方式卡片？')"
           >

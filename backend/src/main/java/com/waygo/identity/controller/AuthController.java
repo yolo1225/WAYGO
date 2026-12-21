@@ -32,7 +32,7 @@ public class AuthController {
 
   @GetMapping("/auth/csrf")
   public CsrfResponse csrf(jakarta.servlet.http.HttpServletRequest request) {
-    return new CsrfResponse(auth.csrf(request));
+    return auth.csrf(request);
   }
 
   @PostMapping("/auth/register")

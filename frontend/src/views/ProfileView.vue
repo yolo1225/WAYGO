@@ -1,13 +1,15 @@
 <script setup lang="ts">
-import { ref } from 'vue'
+import { onMounted, ref } from 'vue'
 import { useRouter } from 'vue-router'
 import { useSessionStore } from '../stores/session'
-import { apiClient } from '../api/client'
 import { apiError } from '../composables/useCollection'
 import ConfirmDialog from '../components/ConfirmDialog.vue'
+import FeedbackState from '../components/FeedbackState.vue'
 const session = useSessionStore()
 const router = useRouter()
 const confirm = ref(false), busy = ref(false), error = ref('')
+const profileLoading = ref(!session.profile)
+const profileError = ref('')
 const genders: Record<string, string> = { MALE: '男', FEMALE: '女', NON_BINARY: '非二元', OTHER: '其他' }
 const shortcuts = [
   { to: '/my-trips', label: '我的行程', icon: 'guide-o' },
@@ -19,15 +21,26 @@ const shortcuts = [
 ]
 async function logout() {
   busy.value = true; error.value = ''
-  try { await apiClient.post('/auth/logout'); session.clear(); confirm.value = false; await router.replace('/login') }
+  try { await session.logout(); confirm.value = false; await router.replace('/login') }
   catch (reason) { error.value = apiError(reason) }
   finally { busy.value = false }
 }
+
+async function loadProfile() {
+  if (session.profile) return
+  profileLoading.value = true
+  profileError.value = ''
+  try { await session.refresh() }
+  catch (reason) { profileError.value = apiError(reason) }
+  finally { profileLoading.value = false }
+}
+
+onMounted(loadProfile)
 </script>
 
 <template>
   <section
-    v-if="session.profile"
+    v-if="session.account"
     class="page"
   >
     <header class="content-head">
@@ -41,7 +54,15 @@ async function logout() {
       >
         编辑资料
       </RouterLink>
-    </header><article class="surface">
+    </header><FeedbackState
+      v-if="!session.profile"
+      :loading="profileLoading"
+      :error="profileError"
+      @retry="loadProfile"
+    /><article
+      v-else
+      class="surface"
+    >
       <div class="profile-hero">
         <img
           v-if="session.profile.avatarUrl"
@@ -51,7 +72,7 @@ async function logout() {
         ><span
           v-else
           class="avatar profile-avatar"
-        >{{ session.profile.nickname?.slice(0, 1) }}</span><div><h2>{{ session.profile.nickname }}</h2><p><span class="badge open">邮箱已验证</span> <small>同行资料由你自主填写</small></p></div>
+        >{{ session.profile.nickname?.slice(0, 1) }}</span><div><h2>{{ session.profile.nickname }}</h2><p><span class="badge open">{{ session.profile.emailVerified ? '邮箱已验证' : '邮箱未验证' }}</span> <small>同行资料由你自主填写</small></p></div>
       </div><div class="profile-grid">
         <div class="profile-block">
           <h2>公开资料</h2><dl><div><dt>学校</dt><dd>{{ session.profile.school || '未填写' }}{{ session.profile.school ? ' · 未核验' : '' }}</dd></div><div><dt>学院</dt><dd>{{ session.profile.college || '未填写' }}{{ session.profile.college ? ' · 未核验' : '' }}</dd></div><div><dt>性别</dt><dd>{{ genders[session.profile.gender || ''] || '未公开' }}</dd></div></dl><RouterLink

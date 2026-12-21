@@ -1,6 +1,7 @@
 package com.waygo.identity.service.impl;
 
 import com.waygo.identity.dto.response.AvatarResponse;
+import com.waygo.identity.dto.response.CsrfResponse;
 import com.waygo.identity.dto.response.LoginResponse;
 import com.waygo.identity.dto.response.OwnProfileResponse;
 import com.waygo.identity.dto.response.PublicProfileResponse;
@@ -32,6 +33,8 @@ import org.springframework.beans.factory.annotation.Value;
 import org.springframework.security.crypto.bcrypt.BCryptPasswordEncoder;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
+import org.springframework.transaction.support.TransactionSynchronization;
+import org.springframework.transaction.support.TransactionSynchronizationManager;
 
 @Service
 public class AuthServiceImpl implements AuthService {
@@ -92,12 +95,17 @@ public class AuthServiceImpl implements AuthService {
   }
 
   @Override
-  public String csrf(HttpServletRequest request) {
+  public CsrfResponse csrf(HttpServletRequest request) {
+    Long userId = findSessionUser(request);
+    if (userId != null) {
+      String sessionToken = sessionCsrfToken(request);
+      if (sessionToken != null) return new CsrfResponse(sessionToken, Long.toString(userId));
+    }
     String existing = cookie(request, CSRF_COOKIE);
-    if (existing != null && validCsrfSignature(existing)) return existing;
+    if (existing != null && validCsrfSignature(existing)) return new CsrfResponse(existing, null);
     String token = signedCsrfToken();
-    setCookie(request, CSRF_COOKIE, token, Duration.ofHours(CSRF_LIFETIME_HOURS), true);
-    return token;
+    setCookie(request, CSRF_COOKIE, token, Duration.ofHours(CSRF_LIFETIME_HOURS));
+    return new CsrfResponse(token, null);
   }
 
   @Transactional
@@ -106,16 +114,9 @@ public class AuthServiceImpl implements AuthService {
     validatePassword(password);
     String normalizedEmail = normalizeEmail(email);
     if (!mapper.findAccountIds(normalizedEmail).isEmpty()) return;
-    String token = randomToken();
     mapper.insertAccount(normalizedEmail, passwords.encode(password));
     long userId = mapper.findAccountId(normalizedEmail);
     createProfileAndSchedule(userId);
-    createToken(
-        userId,
-        VERIFY_TOKEN_KIND,
-        token,
-        Duration.ofHours(VERIFY_TOKEN_LIFETIME_HOURS),
-        normalizedEmail);
   }
 
   @Transactional
@@ -134,21 +135,18 @@ public class AuthServiceImpl implements AuthService {
         || account.status() != 1
         || !passwords.matches(password, account.passwordHash()))
       throw new ApiError(ApiStatus.UNAUTHORIZED, "INVALID_CREDENTIALS", "邮箱或密码不正确");
+    LoginResponse result = new LoginResponse(Long.toString(account.id()), eligible(account.id()));
+    String previousSession = cookie(request, SESSION_COOKIE);
+    if (previousSession != null) mapper.deleteSession(digest(previousSession));
     String session = randomToken();
-    byte[] csrfSecret = randomBytes(TOKEN_BYTES);
+    Duration lifetime = Duration.ofDays(SESSION_LIFETIME_DAYS);
     mapper.insertSession(
         account.id(),
         digest(session),
-        csrfSecret,
-        Timestamp.from(Instant.now().plus(Duration.ofDays(SESSION_LIFETIME_DAYS))));
-    String csrf = signedCsrfToken();
-    setCookie(request, SESSION_COOKIE, session, Duration.ofDays(SESSION_LIFETIME_DAYS), false);
-    setCookie(request, CSRF_COOKIE, csrf, Duration.ofHours(CSRF_LIFETIME_HOURS), true);
-    mapper.updateSessionCsrfSecret(digest(csrf), digest(session));
-    return new LoginResponse(
-        Long.toString(account.id()),
-        account.emailVerifiedAt() != null,
-        profileComplete(account.id()));
+        randomBytes(TOKEN_BYTES),
+        Timestamp.from(Instant.now().plus(lifetime)));
+    updateSessionCookiesAfterCommit(request, session, lifetime);
+    return result;
   }
 
   @Transactional
@@ -158,8 +156,7 @@ public class AuthServiceImpl implements AuthService {
     if (session == null) throw new ApiError(ApiStatus.UNAUTHORIZED, "AUTH_REQUIRED", "请先登录");
     if (mapper.deleteSession(digest(session)) == 0)
       throw new ApiError(ApiStatus.UNAUTHORIZED, "AUTH_REQUIRED", "登录状态已失效");
-    setCookie(request, SESSION_COOKIE, "", Duration.ZERO, false);
-    setCookie(request, CSRF_COOKIE, "", Duration.ZERO, true);
+    updateSessionCookiesAfterCommit(request, "", Duration.ZERO);
   }
 
   @Transactional
@@ -243,24 +240,29 @@ public class AuthServiceImpl implements AuthService {
   }
 
   private long requireSession(HttpServletRequest request) {
-    return requireSessionValue(cookie(request, SESSION_COOKIE));
+    Long userId = findSessionUser(request);
+    if (userId == null) throw new ApiError(ApiStatus.UNAUTHORIZED, "AUTH_REQUIRED", "请先登录");
+    return userId;
   }
 
   @Override
   public void requireEligibleUser() {
     long userId = SecurityContext.userId();
-    if (!eligible(userId)) throw new ApiError(ApiStatus.FORBIDDEN, "FORBIDDEN", "请先验证邮箱并完善昵称");
+    if (!eligible(userId)) throw new ApiError(ApiStatus.FORBIDDEN, "FORBIDDEN", "请先完善昵称");
   }
 
   @Override
-  public long requireSessionValueForFilter(String cookie) {
-    return requireSessionValue(cookie);
+  public Long findSessionUser(HttpServletRequest request) {
+    String session = cookie(request, SESSION_COOKIE);
+    if (session == null) return null;
+    List<Long> ids = mapper.findActiveSessionUsers(digest(session));
+    return ids.isEmpty() ? null : ids.getFirst();
   }
 
   @Override
   public long publicViewer() {
     long userId = SecurityContext.userId();
-    if (!eligible(userId)) throw new ApiError(ApiStatus.FORBIDDEN, "FORBIDDEN", "请先验证邮箱并完善昵称");
+    if (!eligible(userId)) throw new ApiError(ApiStatus.FORBIDDEN, "FORBIDDEN", "请先完善昵称");
     return userId;
   }
 
@@ -274,7 +276,7 @@ public class AuthServiceImpl implements AuthService {
       throw new ApiError(ApiStatus.NOT_FOUND, "NOT_FOUND", "头像不存在");
     }
     if (viewer != target) {
-      if (!eligible(viewer)) throw new ApiError(ApiStatus.FORBIDDEN, "FORBIDDEN", "请先验证邮箱并完善昵称");
+      if (!eligible(viewer)) throw new ApiError(ApiStatus.FORBIDDEN, "FORBIDDEN", "请先完善昵称");
       boolean hidden = Boolean.TRUE.equals(mapper.hasBlockBetween(viewer, target));
       if (hidden) throw new ApiError(ApiStatus.NOT_FOUND, "NOT_FOUND", "头像不存在");
     }
@@ -353,26 +355,22 @@ public class AuthServiceImpl implements AuthService {
   }
 
   @Override
-  public boolean csrfValid(HttpServletRequest request) {
+  public boolean csrfValid(HttpServletRequest request, boolean authenticated) {
     String submitted = request.getHeader("X-CSRF-Token");
-    String browser = cookie(request, CSRF_COOKIE);
-    if (submitted == null
-        || browser == null
-        || !validCsrfSignature(submitted)
-        || !MessageDigest.isEqual(
-            submitted.getBytes(StandardCharsets.UTF_8), browser.getBytes(StandardCharsets.UTF_8)))
-      return false;
-    String session = cookie(request, SESSION_COOKIE);
-    if (session == null) return true;
-    List<byte[]> secrets = mapper.findSessionCsrfSecrets(digest(session));
-    return !secrets.isEmpty() && MessageDigest.isEqual(digest(submitted), secrets.getFirst());
+    if (submitted == null) return false;
+    String expected = authenticated ? sessionCsrfToken(request) : cookie(request, CSRF_COOKIE);
+    if (expected == null || (!authenticated && !validCsrfSignature(expected))) return false;
+    return MessageDigest.isEqual(
+        expected.getBytes(StandardCharsets.UTF_8), submitted.getBytes(StandardCharsets.UTF_8));
   }
 
-  private long requireSessionValue(String cookie) {
-    if (cookie == null) throw new ApiError(ApiStatus.UNAUTHORIZED, "AUTH_REQUIRED", "请先登录");
-    List<Long> ids = mapper.findActiveSessionUsers(digest(cookie));
-    if (ids.isEmpty()) throw new ApiError(ApiStatus.UNAUTHORIZED, "AUTH_REQUIRED", "登录状态已失效");
-    return ids.getFirst();
+  private String sessionCsrfToken(HttpServletRequest request) {
+    String session = cookie(request, SESSION_COOKIE);
+    if (session == null) return null;
+    List<byte[]> secrets = mapper.findActiveSessionCsrfSecrets(digest(session));
+    return secrets.isEmpty()
+        ? null
+        : Base64.getUrlEncoder().withoutPadding().encodeToString(secrets.getFirst());
   }
 
   private OwnProfileResponse ownProfile(long userId) {
@@ -389,7 +387,7 @@ public class AuthServiceImpl implements AuthService {
         profile.avatarUrl(),
         (String) row.get("email"),
         row.get("email_verified_at") != null,
-        profile.nickname() != null,
+        profile.nickname() != null && !profile.nickname().isBlank(),
         List.of(),
         List.of());
   }
@@ -412,10 +410,6 @@ public class AuthServiceImpl implements AuthService {
         (String) row.get("college"),
         gender,
         row.get("avatar_key") == null ? null : "/api/v1/users/" + userId + "/avatar");
-  }
-
-  private boolean profileComplete(long userId) {
-    return Boolean.TRUE.equals(mapper.isProfileComplete(userId));
   }
 
   private void createProfileAndSchedule(long userId) {
@@ -604,8 +598,19 @@ public class AuthServiceImpl implements AuthService {
     return null;
   }
 
-  private void setCookie(
-      HttpServletRequest request, String name, String value, Duration lifetime, boolean readable) {
+  private void updateSessionCookiesAfterCommit(
+      HttpServletRequest request, String session, Duration lifetime) {
+    TransactionSynchronizationManager.registerSynchronization(
+        new TransactionSynchronization() {
+          @Override
+          public void afterCommit() {
+            setCookie(request, SESSION_COOKIE, session, lifetime);
+            setCookie(request, CSRF_COOKIE, "", Duration.ZERO);
+          }
+        });
+  }
+
+  private void setCookie(HttpServletRequest request, String name, String value, Duration lifetime) {
     HttpServletResponse response = (HttpServletResponse) request.getAttribute("waygo.response");
     if (response == null)
       response =
@@ -616,7 +621,7 @@ public class AuthServiceImpl implements AuthService {
     if (response == null) return;
     org.springframework.http.ResponseCookie.ResponseCookieBuilder builder =
         org.springframework.http.ResponseCookie.from(name, value)
-            .httpOnly(!readable)
+            .httpOnly(true)
             .secure(secureCookie)
             .sameSite("Lax")
             .path("/")

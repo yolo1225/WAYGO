@@ -27,9 +27,6 @@ public interface AuthMapper {
       @Param("csrfSecret") byte[] csrfSecret,
       @Param("expiresAt") Timestamp expiresAt);
 
-  void updateSessionCsrfSecret(
-      @Param("csrfSecret") byte[] csrfSecret, @Param("sessionDigest") byte[] sessionDigest);
-
   int deleteSession(@Param("sessionDigest") byte[] sessionDigest);
 
   Long countRecentResetRequests(@Param("kind") int kind, @Param("email") String email);
@@ -55,11 +52,9 @@ public interface AuthMapper {
 
   Boolean isEligible(@Param("userId") long userId);
 
-  List<byte[]> findSessionCsrfSecrets(@Param("sessionDigest") byte[] sessionDigest);
+  List<byte[]> findActiveSessionCsrfSecrets(@Param("sessionDigest") byte[] sessionDigest);
 
   List<Map<String, Object>> findOwnProfile(@Param("userId") long userId);
-
-  Boolean isProfileComplete(@Param("userId") long userId);
 
   void insertProfile(@Param("userId") long userId);
 

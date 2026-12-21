@@ -7,8 +7,8 @@
 ## 1. 调用约定
 
 - REST 同源前缀为 `/api/v1`，下文示例省略此前缀。默认请求与响应媒体类型为 `application/json`，204 无响应体。路径中所有 ID 和 JSON 资源 ID 均为十进制正整数字符串；消息序号和版本号也以十进制字符串传输，读位初值为 `"0"`。人数和额度为 JSON 整数。
-- **访客**可调用账号入口。**会话**要求账号正常且已登录，可补全资料。**用户**还须邮箱已验证、昵称已设置。**本人、发布者、成员**均在端点规定的资格上进一步校验。**运营**须已验证、账号正常并具备指定权限。权限、资源可见性以及过期判断均按服务端处理时的状态执行。
-- 浏览器先获取 CSRF 令牌，同源写请求（包括登录、注册、退出）发送 `X-CSRF-Token`，自动携带服务端 Cookie。匿名 CSRF 上下文可建立在登录前；登录成功更换会话标识并重新获取令牌。会话 Cookie 使用 HttpOnly、Secure、SameSite=Lax。退出、重置密码和停用使相关会话与连接失效。受保护响应、令牌及卡片返回 `Cache-Control: no-store`。
+- **访客**可调用账号入口。**会话**要求账号正常且已登录，可补全资料。**用户**还须昵称已设置。**本人、发布者、成员**均在端点规定的资格上进一步校验。邮箱验证状态保留展示，不作为用户准入条件。**运营**须账号正常并具备指定权限。权限、资源可见性以及过期判断均按服务端处理时的状态执行。
+- 浏览器先获取 CSRF 令牌，同源写请求（包括登录、注册、退出）发送 `X-CSRF-Token`，自动携带服务端 Cookie。访客令牌通过匿名 Cookie 校验。登录成功后，客户端丢弃缓存的令牌，后续令牌绑定当前服务端会话，并随该会话失效。只有写请求返回 `CSRF_INVALID` 时，客户端才重新取令牌并重试一次原请求。会话 Cookie 使用 HttpOnly、Secure、SameSite=Lax。退出、重置密码和停用使相关会话与连接失效。受保护响应、令牌及卡片返回 `Cache-Control: no-store`。
 - 标为 **K** 的请求必须携带 `Idempotency-Key`（1–128 字节 ASCII）。同一账号、方法、规范路由和键在 24 小时内，路径参数与正文相同可在重新鉴权后重放原状态码和脱敏结果；内容不同返回 409 IDEMPOTENCY_CONFLICT。编辑行程/草稿须提交读取到的 version，过期返回 409 STATE_CHANGED，刷新后由用户重新应用变更。示例省略 Cookie、令牌和幂等头。
 - 列表通用查询为可选 `limit`（1–100，默认 20）和不透明 `cursor`，响应为 `{items,nextCursor}`，末页 nextCursor 为 null。游标绑定账号、排序与筛选；改变条件从首页开始。先验权过滤再分页。写入和返回的时刻采用带时区 ISO 8601，响应统一 UTC；日期为 YYYY-MM-DD，按 Asia/Shanghai 解释。
 - 下文「入参」列出允许提交的字段，注明可选的字段均可省略，其他字段必填。PATCH 省略表示保留，可空字段显式 null 表示清除。示例用虚构账号与令牌占位。每个操作均返回响应头 `X-Request-Id`，错误示例见下。错误附录与逐端点的业务错误共同适用。
@@ -20,7 +20,7 @@
 | HTTP | code 与处理 |
 | --- | --- |
 | 400 | VALIDATION_FAILED（字段、无效游标或缺少必需请求头），TOKEN_INVALID（令牌无效、过期或已用） |
-| 401 | AUTH_REQUIRED（会话失效），INVALID_CREDENTIALS（凭据无效）；重新登录 |
+| 401 | AUTH_REQUIRED（缺少有效会话，清理客户端登录状态并引导重新登录），INVALID_CREDENTIALS（凭据无效，检查登录输入） |
 | 403 | FORBIDDEN（功能权限不足、未完成业务准入），CSRF_INVALID（重新取令牌） |
 | 404 | NOT_FOUND；资源不存在、应隐藏或无权获知其存在时使用同一响应 |
 | 409 | STATE_CHANGED（含版本或资格变化）、TRIP_FULL、TIME_CONFLICT、TRIP_EXPIRED、IDEMPOTENCY_CONFLICT、DM_LIMIT_REACHED、GROUP_READ_ONLY；刷新当前资源或按具体原因提示 |
@@ -48,10 +48,10 @@
 响应示例：`200`
 
 ```json
-{"token":"example-csrf"}
+{"token":"example-csrf","userId":"11"}
 ```
 
-token 仅在对应浏览器上下文内有效；登录后旧令牌失效。
+无有效会话时，token 与匿名 Cookie 配对，userId 为 null。登录后旧令牌失效，接口可重复返回当前会话的令牌，直到会话失效或被替换。令牌所属账号与前端已加载的登录账号不一致时，客户端结束本地登录状态并要求重新登录。
 
 ### `POST /auth/register`
 
@@ -69,7 +69,7 @@ token 仅在对应浏览器上下文内有效；登录后旧令牌失效。
 {"accepted":true}
 ```
 
-注册正常受理后发送一次性验证邮件；已注册邮箱使用同一受理响应。格式错误 400，频繁请求 429。
+注册正常受理后创建账号，不发送邮件；已注册邮箱使用同一受理响应。注册完成后需手动登录。格式错误 400，频繁请求 429。
 
 ### `POST /auth/verify`
 
@@ -87,7 +87,7 @@ token 仅在对应浏览器上下文内有效；登录后旧令牌失效。
 
 ### `POST /auth/login`
 
-基线 · 访客。email、password 均为字符串。
+基线 · 访客或会话。email、password 均为字符串。
 
 请求示例：`POST /auth/login`
 
@@ -98,10 +98,10 @@ token 仅在对应浏览器上下文内有效；登录后旧令牌失效。
 响应示例：`200`
 
 ```json
-{"userId":"11","emailVerified":true,"profileComplete":true}
+{"userId":"11","profileComplete":true}
 ```
 
-成功建立服务端会话。凭据错误或停用统一返回 INVALID_CREDENTIALS；未验证或未填昵称可登录，后续按标志引导。
+凭据验证成功后建立服务端会话，替换请求携带的已有会话，并在事务提交后发送会话 Cookie。客户端使用 userId 标识当前账号，使用 profileComplete 决定是否进入资料补全页。本人资料通过 `GET /me` 读取。凭据错误或停用统一返回 INVALID_CREDENTIALS。邮箱未验证账号可登录，未填昵称的账号后续需补全资料。
 
 ### `POST /auth/logout`
 

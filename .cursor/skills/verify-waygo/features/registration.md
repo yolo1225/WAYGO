@@ -2,7 +2,7 @@
 
 ## Sub-features
 
-注册只填写邮箱和密码。验证链接发送到 Mailpit，账号验证通过后用户设置昵称。
+注册只填写邮箱和密码。邮箱通过格式校验即可注册，注册成功后可直接登录并设置昵称。
 
 ## How to get to it (user POV)
 
@@ -10,7 +10,7 @@
 
 ## Driving it with Playwright
 
-完整浏览器验证运行 `& ./.cursor/skills/verify-waygo/run.ps1 issue1`。场景检查实际注册 API、测试邮件、邮箱验证、登录、昵称补全和分享目标恢复。需要先执行 `./dev.ps1 backend-issue1`。
+完整浏览器验证运行 `& ./.cursor/skills/verify-waygo/run.ps1 issue1`。场景检查邮箱格式校验、实际注册 API、直接登录、昵称补全和分享目标恢复。需要先执行 `./dev.ps1 backend-issue1`。
 
 ## Gotchas
 

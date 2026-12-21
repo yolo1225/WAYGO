@@ -2,8 +2,12 @@ import { defineStore } from 'pinia'
 import { ref } from 'vue'
 import { apiClient, clearCsrfToken } from '../api/client'
 
-export interface Profile {
+interface SignedInAccount {
   userId: string
+  profileComplete: boolean
+}
+
+export interface Profile extends SignedInAccount {
   nickname: string | null
   school: string | null
   college: string | null
@@ -11,8 +15,9 @@ export interface Profile {
   avatarUrl: string | null
   email: string
   emailVerified: boolean
-  profileComplete: boolean
 }
+
+type EditableProfile = Pick<Profile, 'nickname' | 'school' | 'college' | 'gender'>
 
 export function clearWaygoStorage() {
   for (const storage of [localStorage, sessionStorage]) {
@@ -24,33 +29,63 @@ export function clearWaygoStorage() {
 }
 
 export const useSessionStore = defineStore('session', () => {
+  const account = ref<SignedInAccount | null>(null)
   const profile = ref<Profile | null>(null)
   const ready = ref(false)
+  let generation = 0
 
   async function load() {
+    const current = generation
     try {
-      const response = await apiClient.get<Profile>('/me')
-      profile.value = response.data
+      await refresh()
     } catch {
-      profile.value = null
+      // The API client clears expired sessions. Keep the last profile on transport errors.
     } finally {
-      ready.value = true
+      if (current === generation) ready.value = true
     }
   }
 
   async function refresh() {
+    const current = generation
     const response = await apiClient.get<Profile>('/me')
-    profile.value = response.data
-    ready.value = true
+    if (current === generation) {
+      updateProfile(response.data)
+      ready.value = true
+    }
     return response.data
   }
 
+  async function login(email: string, password: string) {
+    const { data } = await apiClient.post<SignedInAccount>('/auth/login', { email, password })
+    clear()
+    account.value = { userId: data.userId, profileComplete: data.profileComplete }
+    return data
+  }
+
+  async function logout() {
+    await apiClient.post('/auth/logout')
+    clear()
+  }
+
+  async function saveProfile(fields: EditableProfile) {
+    const current = generation
+    const { data } = await apiClient.patch<Profile>('/me/profile', fields)
+    if (current === generation) updateProfile(data)
+  }
+
+  function updateProfile(data: Profile) {
+    profile.value = data
+    account.value = { userId: data.userId, profileComplete: data.profileComplete }
+  }
+
   function clear() {
+    generation++
+    account.value = null
     profile.value = null
     ready.value = true
     clearCsrfToken()
     clearWaygoStorage()
   }
 
-  return { profile, ready, load, refresh, clear }
+  return { account, profile, ready, load, refresh, login, logout, saveProfile, clear }
 })

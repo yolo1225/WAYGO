@@ -1,6 +1,7 @@
 package com.waygo.identity.service;
 
 import com.waygo.identity.dto.response.AvatarResponse;
+import com.waygo.identity.dto.response.CsrfResponse;
 import com.waygo.identity.dto.response.LoginResponse;
 import com.waygo.identity.dto.response.OwnProfileResponse;
 import com.waygo.identity.dto.response.PublicProfileResponse;
@@ -11,7 +12,7 @@ public interface AuthService {
   String SESSION_COOKIE = "WAYGO_SESSION";
   String CSRF_COOKIE = "WAYGO_CSRF";
 
-  String csrf(HttpServletRequest request);
+  CsrfResponse csrf(HttpServletRequest request);
 
   void register(String email, String password);
 
@@ -33,7 +34,7 @@ public interface AuthService {
 
   void requireEligibleUser();
 
-  long requireSessionValueForFilter(String cookie);
+  Long findSessionUser(HttpServletRequest request);
 
   long publicViewer();
 
@@ -44,5 +45,5 @@ public interface AuthService {
 
   boolean eligible(long userId);
 
-  boolean csrfValid(HttpServletRequest request);
+  boolean csrfValid(HttpServletRequest request, boolean authenticated);
 }

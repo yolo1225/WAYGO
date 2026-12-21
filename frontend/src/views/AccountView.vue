@@ -3,6 +3,7 @@ import { watch, ref } from 'vue'
 import { RouterLink, useRoute, useRouter } from 'vue-router'
 import { apiClient } from '../api/client'
 import { useSessionStore } from '../stores/session'
+import FeedbackState from '../components/FeedbackState.vue'
 
 const route = useRoute()
 const router = useRouter()
@@ -17,6 +18,8 @@ const gender = ref('')
 const status = ref('')
 const error = ref('')
 const busy = ref(false)
+const profileLoading = ref(false)
+const profileError = ref('')
 const path = () => route.path
 const pageTitle = () => ({ '/login': '登录', '/register': '注册', '/verify-email': '验证邮箱', '/reset-password': '重设密码', '/forgot-password': '找回密码', '/profile/setup': '设置你的资料', '/profile': '个人资料', '/profile/edit': '编辑个人资料' }[path()] ?? 'WAYGO')
 
@@ -37,18 +40,17 @@ async function submit() {
   try {
     if (path() === '/register') {
       await apiClient.post('/auth/register', { email: email.value, password: password.value })
-      status.value = '如果该邮箱尚未注册，验证邮件已发送。请打开邮件中的链接完成验证。'
+      status.value = '账号已创建，请使用邮箱和密码登录。'
     } else if (path() === '/login') {
-      await apiClient.post('/auth/login', { email: email.value, password: password.value })
-      const current = await session.refresh()
-      await router.replace(!current.emailVerified ? '/verify-email' : !current.profileComplete ? { path: '/profile/setup', query: route.query } : redirectTarget())
+      const current = await session.login(email.value, password.value)
+      await router.replace(!current.profileComplete ? { path: '/profile/setup', query: route.query } : redirectTarget())
     } else if (path() === '/verify-email') {
       const token = typeof route.query.token === 'string' ? route.query.token : ''
       if (!token) throw new Error('链接中缺少验证令牌。')
       await apiClient.post('/auth/verify', { token })
       status.value = '邮箱验证成功。请登录并设置昵称。'
       await session.load()
-      if (session.profile) await router.replace({ path: '/profile/setup', query: route.query })
+      if (session.account) await router.replace({ path: '/profile/setup', query: route.query })
     } else if (path() === '/forgot-password') {
       await apiClient.post('/auth/password/reset-request', { email: email.value })
       status.value = '如果该邮箱已注册，重设密码邮件已发送。'
@@ -56,13 +58,12 @@ async function submit() {
       const token = typeof route.query.token === 'string' ? route.query.token : ''
       if (!token) throw new Error('链接中缺少重设密码令牌。')
       await apiClient.post('/auth/password/reset', { token, newPassword: newPassword.value })
-      session.clear()
+      await session.load()
       status.value = '密码已更新，请使用新密码登录。'
-      await router.replace('/login')
+      if (!session.account) await router.replace('/login')
     } else {
       const payload = { nickname: nickname.value.trim(), school: school.value.trim() || null, college: college.value.trim() || null, gender: gender.value || null }
-      await apiClient.patch('/me/profile', payload)
-      await session.refresh()
+      await session.saveProfile(payload)
       status.value = '资料已保存。'
       await router.replace(path() === '/profile/edit' ? '/profile' : redirectTarget())
     }
@@ -75,8 +76,7 @@ async function submit() {
 
 async function logout() {
   try {
-    await apiClient.post('/auth/logout')
-    session.clear()
+    await session.logout()
     await router.replace('/login')
   } catch (reason) {
     error.value = message(reason)
@@ -97,15 +97,26 @@ async function upload(event) {
   }
 }
 
-watch(() => route.path, async () => {
-  status.value = ''; error.value = ''; password.value = ''; newPassword.value = ''
-  if (path().startsWith('/profile')) {
-    if (!session.ready) await session.load()
-    nickname.value = session.profile?.nickname ?? ''
-    school.value = session.profile?.school ?? ''
-    college.value = session.profile?.college ?? ''
-    gender.value = session.profile?.gender ?? ''
+async function loadProfileForm() {
+  profileLoading.value = true
+  profileError.value = ''
+  try {
+    const profile = session.profile ?? await session.refresh()
+    if (session.account?.userId !== profile.userId) return
+    nickname.value = profile.nickname ?? ''
+    school.value = profile.school ?? ''
+    college.value = profile.college ?? ''
+    gender.value = profile.gender ?? ''
+  } catch (reason) {
+    profileError.value = message(reason)
+  } finally {
+    profileLoading.value = false
   }
+}
+
+watch(() => route.path, () => {
+  status.value = ''; error.value = ''; password.value = ''; newPassword.value = ''
+  if (path().startsWith('/profile')) void loadProfileForm()
 }, { immediate: true })
 </script>
 
@@ -218,6 +229,12 @@ watch(() => route.path, async () => {
               确认验证邮箱
             </button>
           </form>
+          <FeedbackState
+            v-else-if="profileLoading || profileError"
+            :loading="profileLoading"
+            :error="profileError"
+            @retry="loadProfileForm"
+          />
           <template v-else>
             <div
               v-if="session.profile"

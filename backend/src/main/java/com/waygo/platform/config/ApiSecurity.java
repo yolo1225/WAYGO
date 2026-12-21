@@ -75,8 +75,7 @@ public class ApiSecurity {
       String requestId = UUID.randomUUID().toString();
       response.setHeader("X-Request-Id", requestId);
       request.setAttribute("waygo.requestId", requestId);
-      if (request.getMethod().equals("GET") && !request.getRequestURI().equals("/api/v1/auth/csrf"))
-        response.setHeader("Cache-Control", "no-store");
+      response.setHeader("Cache-Control", "no-store");
       try {
         String path = request.getRequestURI().substring("/api/v1".length());
         boolean publicRequest =
@@ -84,34 +83,21 @@ public class ApiSecurity {
                 || (request.getMethod().equals("POST") && PUBLIC_POST.contains(path))
                 || (request.getMethod().equals("GET")
                     && path.matches("/users/[1-9][0-9]*/(?:profile|avatar)"));
-        Long userId = null;
-        if (!path.equals("/auth/csrf")) {
-          String session =
-              request.getCookies() == null
-                  ? null
-                  : java.util.Arrays.stream(request.getCookies())
-                      .filter(cookie -> AuthService.SESSION_COOKIE.equals(cookie.getName()))
-                      .map(jakarta.servlet.http.Cookie::getValue)
-                      .findFirst()
-                      .orElse(null);
-          if (session != null) userId = auth.requireSessionValueForFilter(session);
-          else if (!publicRequest)
-            throw new ApiError(ApiStatus.UNAUTHORIZED, "AUTH_REQUIRED", "请先登录");
-        }
+        Long userId = path.equals("/auth/csrf") ? null : auth.findSessionUser(request);
+        if (userId == null && !publicRequest)
+          throw new ApiError(ApiStatus.UNAUTHORIZED, "AUTH_REQUIRED", "请先登录");
         if (userId != null) request.setAttribute("waygo.userId", userId);
         if (request.getMethod().equals("POST")
             || request.getMethod().equals("PATCH")
             || request.getMethod().equals("PUT")
             || request.getMethod().equals("DELETE")) {
-          if (!auth.csrfValid(request))
-            throw new ApiError(ApiStatus.FORBIDDEN, "CSRF_INVALID", "请求令牌已失效，请刷新后重试");
-          if (request.getMethod().equals("POST") && path.equals("/auth/login") && userId != null)
-            throw new ApiError(ApiStatus.UNAUTHORIZED, "INVALID_CREDENTIALS", "当前浏览器已有有效会话，请先退出登录");
+          if (!auth.csrfValid(request, userId != null))
+            throw new ApiError(ApiStatus.FORBIDDEN, "CSRF_INVALID", "请求令牌已失效，请重试");
         }
         if ((path.equals("/trips") || path.startsWith("/trips/"))
             && userId != null
             && !auth.eligible(userId))
-          throw new ApiError(ApiStatus.FORBIDDEN, "FORBIDDEN", "请先验证邮箱并完善昵称");
+          throw new ApiError(ApiStatus.FORBIDDEN, "FORBIDDEN", "请先完善昵称");
         chain.doFilter(request, response);
       } catch (ApiError error) {
         response.setStatus(error.status());

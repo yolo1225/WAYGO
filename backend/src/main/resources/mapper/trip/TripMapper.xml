@@ -1,0 +1,170 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE mapper
+    PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN"
+    "https://mybatis.org/dtd/mybatis-3-mapper.dtd">
+<mapper namespace="com.waygo.trip.mapper.TripMapper">
+  <select id="lockSchedule" resultType="long">
+    SELECT user_id FROM user_schedule_lock WHERE user_id=#{userId} FOR UPDATE
+  </select>
+
+  <select id="findDraft" resultType="map">
+    SELECT CAST(id AS CHAR) AS draftId,CAST(version AS CHAR) AS version,CAST(draft_payload AS CHAR) AS fields
+    FROM trip_draft WHERE id=#{draftId} AND owner_id=#{userId}
+  </select>
+
+  <select id="listDrafts" resultType="map">
+    SELECT CAST(id AS CHAR) AS draftId,CAST(version AS CHAR) AS version,CAST(draft_payload AS CHAR) AS fields
+    FROM trip_draft WHERE owner_id=#{userId} ORDER BY updated_at DESC,id DESC LIMIT #{limit} OFFSET #{offset}
+  </select>
+
+  <select id="listMyTrips" resultType="map">
+    SELECT CAST(t.id AS CHAR) AS tripId,CAST(tp.id AS CHAR) AS participationId,
+      CASE WHEN tp.kind=1 THEN 'OWNER' ELSE 'MEMBER' END AS role,
+      CASE WHEN t.status=2 THEN 'CANCELLED' WHEN t.status=3 OR t.departure_end&lt;=UTC_TIMESTAMP(3) THEN 'EXPIRED' ELSE 'ACTIVE' END AS status,
+      t.origin_text AS originText,t.destination_text AS destinationText,t.departure_start AS departureStart,
+      t.departure_end AS departureEnd,
+      CASE WHEN tp.end_reason=1 THEN 'LEFT' WHEN tp.end_reason=2 THEN 'CANCELLED' WHEN tp.end_reason=3 THEN 'EXPIRED' ELSE NULL END AS endReason,
+      CASE WHEN tp.kind=2 AND tp.ended_at IS NULL AND t.status=1 AND t.departure_end&gt;UTC_TIMESTAMP(3) THEN 1 ELSE 0 END AS canLeave,
+      CAST(gm.conversation_id AS CHAR) AS groupConversationId
+    FROM trip_participation tp JOIN trip t ON t.id=tp.trip_id
+    LEFT JOIN group_membership gm ON gm.participation_id=tp.id AND gm.trip_id=t.id
+      AND gm.user_id=tp.user_id AND gm.revoked_at IS NULL
+    WHERE tp.user_id=#{userId}
+      <if test="role == 'OWNER'">AND tp.kind=1</if>
+      <if test="role == 'MEMBER'">AND tp.kind=2</if>
+      <if test="scope == 'CURRENT'">AND tp.ended_at IS NULL AND t.status=1 AND t.departure_end&gt;UTC_TIMESTAMP(3)</if>
+      <if test="scope == 'HISTORY'">AND (tp.ended_at IS NOT NULL OR t.status&lt;&gt;1 OR t.departure_end&lt;=UTC_TIMESTAMP(3))</if>
+    ORDER BY t.departure_start DESC,t.id DESC,tp.id DESC LIMIT #{limit} OFFSET #{offset}
+  </select>
+
+  <insert id="insertDraft">
+    INSERT INTO trip_draft (owner_id,draft_payload,version,created_at,updated_at)
+    VALUES (#{userId},CAST(#{payload} AS JSON),1,UTC_TIMESTAMP(3),UTC_TIMESTAMP(3))
+  </insert>
+
+  <select id="lastInsertedId" resultType="long">SELECT LAST_INSERT_ID()</select>
+
+  <update id="updateDraft">
+    UPDATE trip_draft SET draft_payload=CAST(#{payload} AS JSON),version=version+1,updated_at=UTC_TIMESTAMP(3)
+    WHERE id=#{draftId} AND owner_id=#{userId} AND version=#{version}
+  </update>
+
+  <delete id="deleteDraft">
+    DELETE FROM trip_draft WHERE id=#{draftId} AND owner_id=#{userId}
+  </delete>
+
+  <delete id="deleteDraftAtVersion">
+    DELETE FROM trip_draft WHERE id=#{draftId} AND owner_id=#{userId} AND version=#{version}
+  </delete>
+
+  <insert id="insertTrip">
+    INSERT INTO trip (
+      owner_id,origin_place_id,destination_place_id,origin_text,destination_text,origin_search,destination_search,
+      trip_date,time_mode,departure_start,departure_end,arrival_deadline,travel_mode,desired_companions,passenger_seats,
+      notes,cost_notes,created_at,updated_at
+    ) VALUES (
+      #{userId},#{fields.originPlaceId},#{fields.destinationPlaceId},#{fields.originText},#{fields.destinationText},
+      #{fields.originSearch},#{fields.destinationSearch},#{fields.tripDate},#{fields.timeMode},#{fields.departureStart},
+      #{fields.departureEnd},#{fields.arrivalDeadline},#{fields.travelMode},#{fields.desiredCompanions},#{fields.passengerSeats},
+      #{fields.notes},#{fields.costNotes},UTC_TIMESTAMP(3),UTC_TIMESTAMP(3)
+    )
+  </insert>
+
+  <select id="findTrip" resultType="map">
+    SELECT t.id,t.owner_id,CAST(t.origin_place_id AS CHAR) AS originPlaceId,
+      CAST(t.destination_place_id AS CHAR) AS destinationPlaceId,t.origin_text AS originText,
+      t.destination_text AS destinationText,t.time_mode AS timeMode,t.departure_start AS departureStart,
+      t.departure_end AS departureEnd,t.arrival_deadline AS arrivalDeadline,t.travel_mode AS travelMode,
+      t.desired_companions AS desiredCompanions,t.passenger_seats AS passengerSeats,t.notes,t.cost_notes AS costNotes,
+      t.paused,CAST(t.version AS CHAR) AS version,t.updated_at AS updatedAt,p.nickname,p.school,p.college,p.gender,p.avatar_key AS avatarKey,
+      CASE WHEN t.status=2 THEN 'CANCELLED' WHEN t.status=3 OR t.departure_end&lt;=UTC_TIMESTAMP(3) THEN 'EXPIRED' ELSE 'ACTIVE' END AS status,
+      CAST(gm.conversation_id AS CHAR) AS groupConversationId,
+      (SELECT COUNT(*) FROM current_participation cp JOIN trip_participation tp ON tp.id=cp.participation_id
+        WHERE cp.trip_id=t.id AND tp.kind=2) AS confirmedCount,
+      CASE WHEN t.travel_mode=2 THEN LEAST(t.desired_companions,t.passenger_seats) ELSE t.desired_companions END AS capacity
+    FROM trip t JOIN user_profile p ON p.user_id=t.owner_id
+    LEFT JOIN group_membership gm ON gm.trip_id=t.id AND gm.user_id=#{viewerId} AND gm.revoked_at IS NULL
+    WHERE t.id=#{tripId}
+      AND NOT EXISTS (SELECT 1 FROM user_block b WHERE
+        (b.actor_id=#{viewerId} AND b.target_id=t.owner_id) OR (b.actor_id=t.owner_id AND b.target_id=#{viewerId}))
+  </select>
+
+  <select id="findPlace" resultType="map">
+    SELECT id,name FROM place WHERE id=#{placeId} AND enabled=1
+  </select>
+
+  <select id="findTimeConflict" resultType="map">
+    SELECT t.id FROM trip t
+    LEFT JOIN current_participation cp ON cp.trip_id=t.id AND cp.user_id=#{userId}
+    WHERE t.status=1 AND t.departure_end&gt;UTC_TIMESTAMP(3)
+      AND (t.owner_id=#{userId} OR cp.user_id IS NOT NULL)
+      AND t.departure_end&gt;=#{departureStart} AND t.departure_start&lt;=#{departureEnd}
+    LIMIT 1 FOR UPDATE
+  </select>
+
+  <insert id="insertOwnerParticipation">
+    INSERT INTO trip_participation (trip_id,user_id,kind,joined_at)
+    VALUES (#{tripId},#{userId},1,UTC_TIMESTAMP(3))
+  </insert>
+
+  <insert id="insertCurrentParticipation">
+    INSERT INTO current_participation (trip_id,user_id,participation_id)
+    SELECT trip_id,user_id,id FROM trip_participation WHERE trip_id=#{tripId} AND user_id=#{userId} AND kind=1
+  </insert>
+
+  <select id="listTrips" resultType="map">
+    SELECT t.id,CAST(t.origin_place_id AS CHAR) AS originPlaceId,CAST(t.destination_place_id AS CHAR) AS destinationPlaceId,
+      t.origin_text AS originText,t.destination_text AS destinationText,t.departure_start AS departureStart,
+      t.departure_end AS departureEnd,t.travel_mode AS travelMode,
+      CASE WHEN t.travel_mode=2 THEN LEAST(t.desired_companions,t.passenger_seats) ELSE t.desired_companions END-
+        (SELECT COUNT(*) FROM current_participation cp JOIN trip_participation tp ON tp.id=cp.participation_id
+          WHERE cp.trip_id=t.id AND tp.kind=2) AS remainingSeats,
+      CAST(t.owner_id AS CHAR) AS ownerId,p.nickname,p.school,p.college,p.gender,p.avatar_key AS avatarKey
+    FROM trip t JOIN user_profile p ON p.user_id=t.owner_id
+    WHERE t.status=1 AND t.paused=0 AND t.departure_end>UTC_TIMESTAMP(3)
+      AND t.owner_id&lt;&gt;#{viewerId}
+      AND NOT EXISTS (SELECT 1 FROM current_participation own_cp
+        WHERE own_cp.trip_id=t.id AND own_cp.user_id=#{viewerId})
+      AND NOT EXISTS (SELECT 1 FROM current_application own_ca
+        WHERE own_ca.trip_id=t.id AND own_ca.user_id=#{viewerId})
+      AND NOT EXISTS (SELECT 1 FROM user_block b WHERE
+        (b.actor_id=#{viewerId} AND b.target_id=t.owner_id) OR (b.actor_id=t.owner_id AND b.target_id=#{viewerId}))
+      AND (CASE WHEN t.travel_mode=2 THEN LEAST(t.desired_companions,t.passenger_seats) ELSE t.desired_companions END)>
+        (SELECT COUNT(*) FROM current_participation cp JOIN trip_participation tp ON tp.id=cp.participation_id
+          WHERE cp.trip_id=t.id AND tp.kind=2)
+    <if test="origin != null and origin != ''">AND t.origin_search LIKE CONCAT('%',#{origin},'%')</if>
+    <if test="destination != null and destination != ''">AND t.destination_search LIKE CONCAT('%',#{destination},'%')</if>
+    <if test="date != null and date != ''">AND t.trip_date=#{date}</if>
+    <if test="from != null">AND t.departure_end&gt;=#{from}</if>
+    <if test="to != null">AND t.departure_start&lt;=#{to}</if>
+    <if test="travelMode != null and travelMode != 3">AND t.travel_mode=#{travelMode}</if>
+    <if test="minSeats != null">AND (CASE WHEN t.travel_mode=2 THEN LEAST(t.desired_companions,t.passenger_seats) ELSE t.desired_companions END-
+      (SELECT COUNT(*) FROM current_participation cp JOIN trip_participation tp ON tp.id=cp.participation_id
+        WHERE cp.trip_id=t.id AND tp.kind=2))&gt;=#{minSeats}</if>
+    ORDER BY
+    <choose>
+      <when test="sort == 'MATCH'">
+        (CASE WHEN #{origin} IS NOT NULL AND #{origin} != '' AND t.origin_search LIKE CONCAT('%',#{origin},'%') THEN 1 ELSE 0 END
+          + CASE WHEN #{destination} IS NOT NULL AND #{destination} != '' AND t.destination_search LIKE CONCAT('%',#{destination},'%') THEN 1 ELSE 0 END) DESC,
+      </when>
+    </choose>
+    t.departure_start,t.id LIMIT #{limit} OFFSET #{offset}
+  </select>
+
+  <select id="findIdempotency" resultType="map">
+    SELECT request_digest AS digest,http_status AS httpStatus,CAST(result_summary AS CHAR) AS summary
+    FROM request_idempotency
+    WHERE user_id=#{userId} AND route_key=#{routeKey} AND idempotency_key=#{key} AND expires_at&gt;UTC_TIMESTAMP(3)
+    FOR UPDATE
+  </select>
+
+  <delete id="deleteExpiredIdempotency">
+    DELETE FROM request_idempotency
+    WHERE user_id=#{userId} AND route_key=#{routeKey} AND idempotency_key=#{key} AND expires_at&lt;=UTC_TIMESTAMP(3)
+  </delete>
+
+  <insert id="insertIdempotency">
+    INSERT INTO request_idempotency (user_id,route_key,idempotency_key,request_digest,http_status,result_summary,expires_at)
+    VALUES (#{userId},#{routeKey},#{key},#{digest},#{status},CAST(#{summary} AS JSON),DATE_ADD(UTC_TIMESTAMP(3),INTERVAL 24 HOUR))
+  </insert>
+</mapper>

@@ -27,7 +27,7 @@ const moreOpen = ref(false)
 const note = ref('')
 let generation = 0
 let operationKey = ''
-const owner = computed(() => trip.value?.owner?.userId === session.profile?.userId)
+const owner = computed(() => trip.value?.owner?.userId === session.account?.userId)
 const active = computed(() => trip.value && (!trip.value.status || trip.value.status === 'ACTIVE'))
 async function load() {
   const current = ++generation

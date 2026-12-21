@@ -2,7 +2,7 @@
 
 ## Sub-features
 
-邮箱和密码登录，恢复服务端会话，按邮箱验证与资料准入要求继续流程，并在完成后恢复受保护的站内目标。
+邮箱和密码登录，恢复服务端会话，按昵称填写状态继续流程，并在完成后恢复受保护的站内目标。登录响应提供用户 ID 和资料完成状态，打开资料页面时读取本人资料。
 
 ## How to get to it (user POV)
 
@@ -10,7 +10,7 @@
 
 ## Driving it with Playwright
 
-登录占位反馈验证运行 `& ./.cursor/skills/verify-waygo/run.ps1 'login feedback'`。真实登录、资料补全和返回分享目标运行 `& ./.cursor/skills/verify-waygo/run.ps1 issue1`，需要专用 MySQL 和 Mailpit 环境。
+登录占位反馈验证运行 `& ./.cursor/skills/verify-waygo/run.ps1 'login feedback'`。真实登录、资料补全和返回分享目标运行 `& ./.cursor/skills/verify-waygo/run.ps1 issue1`，需要专用 MySQL。完整 Issue #1 中的密码重设用例还使用 Mailpit。
 
 ## Gotchas
 

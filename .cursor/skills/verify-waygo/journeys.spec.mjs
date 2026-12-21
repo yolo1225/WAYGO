@@ -4,7 +4,6 @@ test.beforeEach(async ({ page }) => {
   await page.goto('/')
   await expect(page).toHaveURL(/\/login\?redirect=\/trips$/)
   await expect(page.getByRole('heading', { name: '登录', exact: true })).toBeVisible()
-  await expect(page.getByRole('navigation', { name: '主导航' })).toBeVisible()
   await expect(page.getByLabel('邮箱')).toBeEditable()
 })
 

@@ -8,7 +8,6 @@
       <idArg column="id" javaType="_long" />
       <arg column="password_hash" javaType="string" />
       <arg column="status" javaType="_int" />
-      <arg column="email_verified_at" javaType="java.sql.Timestamp" />
     </constructor>
   </resultMap>
 
@@ -50,7 +49,7 @@
   </update>
 
   <select id="findLoginAccounts" resultMap="AccountEntity">
-    SELECT id, password_hash, status, email_verified_at
+    SELECT id, password_hash, status
     FROM user_account
     WHERE email_normalized=#{email}
   </select>
@@ -59,12 +58,6 @@
     INSERT INTO login_session (user_id,session_digest,csrf_secret,created_at,expires_at)
     VALUES (#{userId},#{sessionDigest},#{csrfSecret},UTC_TIMESTAMP(3),#{expiresAt})
   </insert>
-
-  <update id="updateSessionCsrfSecret">
-    UPDATE login_session
-    SET csrf_secret=#{csrfSecret}
-    WHERE session_digest=#{sessionDigest}
-  </update>
 
   <delete id="deleteSession">
     DELETE
@@ -134,15 +127,16 @@
   </update>
 
   <select id="isEligible" resultType="boolean">
-    SELECT email_verified_at IS NOT NULL AND EXISTS (SELECT 1 FROM user_profile WHERE user_id=a.id AND nickname IS NOT NULL)
+    SELECT EXISTS (SELECT 1 FROM user_profile WHERE user_id=a.id AND nickname IS NOT NULL AND TRIM(nickname) != '')
     FROM user_account a
     WHERE a.id=#{userId} AND a.status=1
   </select>
 
-  <select id="findSessionCsrfSecrets" resultType="[B">
-    SELECT csrf_secret
-    FROM login_session
-    WHERE session_digest=#{sessionDigest} AND expires_at&gt;UTC_TIMESTAMP(3)
+  <select id="findActiveSessionCsrfSecrets" resultType="[B">
+    SELECT s.csrf_secret
+    FROM login_session s
+    JOIN user_account a ON a.id=s.user_id
+    WHERE s.session_digest=#{sessionDigest} AND s.expires_at&gt;UTC_TIMESTAMP(3) AND a.status=1
   </select>
 
   <select id="findOwnProfile" resultType="map">
@@ -150,10 +144,6 @@
     FROM user_account a
     JOIN user_profile p ON p.user_id=a.id
     WHERE a.id=#{userId}
-  </select>
-
-  <select id="isProfileComplete" resultType="boolean">
-    SELECT EXISTS (SELECT 1 FROM user_profile WHERE user_id=#{userId} AND nickname IS NOT NULL)
   </select>
 
   <insert id="insertProfile">

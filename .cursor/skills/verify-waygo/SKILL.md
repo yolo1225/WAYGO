@@ -23,7 +23,7 @@ Spring Boot 和 MySQL 是独立的服务验证范围。仓库根目录的 `./dev
 
 ## Doctor
 
-运行 `& ./.cursor/skills/verify-waygo/run.ps1 doctor`。就绪条件为当前工作树的 Vite 独占验证端口，Edge 打开根地址后到达 `/login?redirect=/trips`，能看到登录标题、主导航，并能编辑邮箱。HTTP 端口开放只是启动过程中的第一步。当前基线没有认证会话可检查。改动若有意改变入口契约，应同步更新 readiness 断言并记录原因。
+运行 `& ./.cursor/skills/verify-waygo/run.ps1 doctor`。就绪条件为当前工作树的 Vite 独占验证端口，Edge 打开根地址后到达 `/login?redirect=/trips`，能看到登录标题并能编辑邮箱。登录页对访客隐藏主导航。HTTP 端口开放只是启动过程中的第一步。当前基线没有认证会话可检查。改动若有意改变入口契约，应同步更新 readiness 断言并记录原因。
 
 ## Drive
 
@@ -54,3 +54,7 @@ Playwright 结束时关闭本轮浏览器并停止它启动的 Vite，失败路�
 ### Issue #1 验收开发
 
 运行 `& ./.cursor/skills/verify-waygo/run.ps1 issue1`。详见 [账号认证与个人资料](features/issue1-auth-profile.md)，包含 A01–A03 的接口断言、浏览器完整走查与环境前置条件。该入口独立于当前基线 `all`。使用专用本地环境，不接共享服务。
+
+### Issue #2 行程验收
+
+运行 `& ./.cursor/skills/verify-waygo/run.ps1 issue2`。详见 [行程草稿](features/issue2-drafts.md)、[行程发布](features/issue2-publish.md)和[大厅搜索与详情](features/issue2-hall.md)。先启动 `./dev.ps1 backend-issue1`，并在当前 PowerShell 会话设置 `WAYGO_ISSUE2_EMAIL`、`WAYGO_ISSUE2_PASSWORD`、`WAYGO_ISSUE2_VIEWER_EMAIL` 和 `WAYGO_ISSUE2_VIEWER_PASSWORD` 为两个已填写昵称的隔离测试账号。另一个 issue2 API 地址可通过 `WAYGO_ISSUE2_API` 设置。验收真实草稿持久化、版本控制、发布幂等、冲突校验、第二账号大厅可见性和详情读回。
