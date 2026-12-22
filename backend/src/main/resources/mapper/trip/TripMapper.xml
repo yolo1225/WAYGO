@@ -79,11 +79,13 @@
       t.paused,CAST(t.version AS CHAR) AS version,t.updated_at AS updatedAt,p.nickname,p.school,p.college,p.gender,p.avatar_key AS avatarKey,
       CASE WHEN t.status=2 THEN 'CANCELLED' WHEN t.status=3 OR t.departure_end&lt;=UTC_TIMESTAMP(3) THEN 'EXPIRED' ELSE 'ACTIVE' END AS status,
       CAST(gm.conversation_id AS CHAR) AS groupConversationId,
+      CASE ca.status WHEN 1 THEN 'PENDING' WHEN 2 THEN 'ACCEPTED' WHEN 3 THEN 'REJECTED' WHEN 4 THEN 'WITHDRAWN' WHEN 5 THEN 'TERMINATED' END AS viewerApplicationStatus,
       (SELECT COUNT(*) FROM current_participation cp JOIN trip_participation tp ON tp.id=cp.participation_id
         WHERE cp.trip_id=t.id AND tp.kind=2) AS confirmedCount,
-      CASE WHEN t.travel_mode=2 THEN LEAST(t.desired_companions,t.passenger_seats) ELSE t.desired_companions END AS capacity
+      CASE WHEN t.travel_mode=2 THEN LEAST(t.desired_companions,COALESCE(t.passenger_seats,t.desired_companions)) ELSE t.desired_companions END AS capacity
     FROM trip t JOIN user_profile p ON p.user_id=t.owner_id
     LEFT JOIN group_membership gm ON gm.trip_id=t.id AND gm.user_id=#{viewerId} AND gm.revoked_at IS NULL
+    LEFT JOIN trip_application ca ON ca.id=(SELECT app.id FROM trip_application app WHERE app.trip_id=t.id AND app.user_id=#{viewerId} ORDER BY app.id DESC LIMIT 1)
     WHERE t.id=#{tripId}
       AND NOT EXISTS (SELECT 1 FROM user_block b WHERE
         (b.actor_id=#{viewerId} AND b.target_id=t.owner_id) OR (b.actor_id=t.owner_id AND b.target_id=#{viewerId}))
@@ -116,7 +118,7 @@
     SELECT t.id,CAST(t.origin_place_id AS CHAR) AS originPlaceId,CAST(t.destination_place_id AS CHAR) AS destinationPlaceId,
       t.origin_text AS originText,t.destination_text AS destinationText,t.departure_start AS departureStart,
       t.departure_end AS departureEnd,t.travel_mode AS travelMode,
-      CASE WHEN t.travel_mode=2 THEN LEAST(t.desired_companions,t.passenger_seats) ELSE t.desired_companions END-
+      CASE WHEN t.travel_mode=2 THEN LEAST(t.desired_companions,COALESCE(t.passenger_seats,t.desired_companions)) ELSE t.desired_companions END-
         (SELECT COUNT(*) FROM current_participation cp JOIN trip_participation tp ON tp.id=cp.participation_id
           WHERE cp.trip_id=t.id AND tp.kind=2) AS remainingSeats,
       CAST(t.owner_id AS CHAR) AS ownerId,p.nickname,p.school,p.college,p.gender,p.avatar_key AS avatarKey
@@ -129,7 +131,7 @@
         WHERE own_ca.trip_id=t.id AND own_ca.user_id=#{viewerId})
       AND NOT EXISTS (SELECT 1 FROM user_block b WHERE
         (b.actor_id=#{viewerId} AND b.target_id=t.owner_id) OR (b.actor_id=t.owner_id AND b.target_id=#{viewerId}))
-      AND (CASE WHEN t.travel_mode=2 THEN LEAST(t.desired_companions,t.passenger_seats) ELSE t.desired_companions END)>
+      AND (CASE WHEN t.travel_mode=2 THEN LEAST(t.desired_companions,COALESCE(t.passenger_seats,t.desired_companions)) ELSE t.desired_companions END)>
         (SELECT COUNT(*) FROM current_participation cp JOIN trip_participation tp ON tp.id=cp.participation_id
           WHERE cp.trip_id=t.id AND tp.kind=2)
     <if test="origin != null and origin != ''">AND t.origin_search LIKE CONCAT('%',#{origin},'%')</if>
@@ -138,7 +140,7 @@
     <if test="from != null">AND t.departure_end&gt;=#{from}</if>
     <if test="to != null">AND t.departure_start&lt;=#{to}</if>
     <if test="travelMode != null and travelMode != 3">AND t.travel_mode=#{travelMode}</if>
-    <if test="minSeats != null">AND (CASE WHEN t.travel_mode=2 THEN LEAST(t.desired_companions,t.passenger_seats) ELSE t.desired_companions END-
+    <if test="minSeats != null">AND (CASE WHEN t.travel_mode=2 THEN LEAST(t.desired_companions,COALESCE(t.passenger_seats,t.desired_companions)) ELSE t.desired_companions END-
       (SELECT COUNT(*) FROM current_participation cp JOIN trip_participation tp ON tp.id=cp.participation_id
         WHERE cp.trip_id=t.id AND tp.kind=2))&gt;=#{minSeats}</if>
     ORDER BY

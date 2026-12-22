@@ -1,4 +1,4 @@
-param([ValidateSet('doctor','login feedback','registration navigation','protected navigation','issue1','issue2','design','all')][string]$Journey = 'all')
+param([ValidateSet('doctor','login feedback','registration navigation','protected navigation','issue1','issue2','issue3','issue3-entry','design','all')][string]$Journey = 'all')
 $ErrorActionPreference = 'Stop'
 $repo = (Resolve-Path (Join-Path $PSScriptRoot '../../..')).Path
 $env:WAYGO_VERIFY_OUTPUT = Join-Path $repo "target/waygo-verification/$([guid]::NewGuid())"
@@ -12,8 +12,8 @@ if ($env:OS -eq 'Windows_NT') {
 }
 $testArgs = @('test', '--config', $config)
 if ($Journey -eq 'design' -and $env:WAYGO_UPDATE_SNAPSHOTS -eq '1') { $testArgs += @('--update-snapshots', 'all') }
-if ($Journey -in @('issue1','issue2')) {
-    $targetVariable = if ($Journey -eq 'issue1') { 'WAYGO_ISSUE1_API' } else { 'WAYGO_ISSUE2_API' }
+if ($Journey -in @('issue1','issue2','issue3','issue3-entry')) {
+    $targetVariable = if ($Journey -eq 'issue1') { 'WAYGO_ISSUE1_API' } elseif ($Journey -eq 'issue2') { 'WAYGO_ISSUE2_API' } else { 'WAYGO_ISSUE3_API' }
     $target = [Environment]::GetEnvironmentVariable($targetVariable)
     if (!$target) { $target = 'http://localhost:8080' }
     $uri = [uri]$target
@@ -23,7 +23,8 @@ if ($Journey -in @('issue1','issue2')) {
         throw "$targetVariable must be a local HTTP(S) origin."
     }
     $env:WAYGO_API_TARGET = $uri.GetLeftPart([System.UriPartial]::Authority)
-    $testArgs += "$Journey.spec.mjs"
+    if ($Journey -eq 'issue3-entry') { $testArgs += @('issue3.spec.mjs', '--grep', 'guest') }
+    else { $testArgs += "$Journey.spec.mjs" }
 } elseif ($Journey -eq 'design') {
     $testArgs += 'design.spec.mjs'
 } else {

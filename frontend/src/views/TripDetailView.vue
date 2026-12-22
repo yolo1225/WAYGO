@@ -29,6 +29,12 @@ let generation = 0
 let operationKey = ''
 const owner = computed(() => trip.value?.owner?.userId === session.account?.userId)
 const active = computed(() => trip.value && (!trip.value.status || trip.value.status === 'ACTIVE'))
+const applicationLabels: Record<string, string> = { PENDING: '待审核', ACCEPTED: '已加入', REJECTED: '已拒绝', TERMINATED: '已终止' }
+const applicationLabel = computed(() => applicationLabels[trip.value?.viewerApplicationStatus || ''] || '申请加入')
+const canApply = computed(() => {
+  const current = trip.value
+  return !!current && !!active.value && !current.paused && current.remainingSeats > 0 && (!current.viewerApplicationStatus || current.viewerApplicationStatus === 'WITHDRAWN')
+})
 async function load() {
   const current = ++generation
   trip.value = null; loading.value = true; error.value = ''; status.value = ''; action.value = ''
@@ -45,6 +51,7 @@ async function execute() {
     const id = trip.value.tripId
     if (action.value === 'apply') {
       await apiClient.post(`/trips/${id}/applications`, { note: note.value }, { headers: { 'Idempotency-Key': operationKey } })
+      trip.value.viewerApplicationStatus = 'PENDING'
       status.value = '申请已提交，可前往「我的申请」查看审核状态。'
     } else {
       await apiClient.post(`/trips/${id}/${action.value}`, action.value === 'cancel' ? { confirmed: true } : undefined, { headers: { 'Idempotency-Key': operationKey } })
@@ -193,7 +200,7 @@ async function consult() {
             <template v-else>
               <button
                 class="button primary wide"
-                :disabled="busy || !active || trip.paused || trip.remainingSeats < 1 || !!status"
+                :disabled="busy || !canApply"
                 @click="confirm('apply')"
               >
                 申请加入
@@ -252,10 +259,10 @@ async function consult() {
             咨询行程
           </button><button
             class="button primary"
-            :disabled="busy || !active || trip.paused || trip.remainingSeats < 1 || !!status"
+            :disabled="busy || !canApply"
             @click="confirm('apply')"
           >
-            {{ status ? '申请已提交' : trip.remainingSeats < 1 ? '当前已满员' : '申请加入' }}
+            {{ trip.viewerApplicationStatus ? applicationLabel : status ? '申请已提交' : trip.remainingSeats < 1 ? '当前已满员' : '申请加入' }}
           </button>
         </div>
       </div>

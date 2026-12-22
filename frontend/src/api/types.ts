@@ -27,6 +27,7 @@ export interface Trip {
   notes?: string | null
   costNotes?: string | null
   groupConversationId?: string | null
+  viewerApplicationStatus?: string | null
 }
 export interface Page<T> { items: T[]; nextCursor: string | null }
 export const travelModes: Record<string, string> = { TAXI: '一起打车', HAS_CAR: '已有车辆', EITHER: '方式均可' }

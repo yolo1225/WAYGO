@@ -23,4 +23,5 @@ public record TripDetailResponse(
     String notes,
     String costNotes,
     String updatedAt,
-    String groupConversationId) {}
+    String groupConversationId,
+    String viewerApplicationStatus) {}

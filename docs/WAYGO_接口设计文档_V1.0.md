@@ -26,6 +26,7 @@
 | 409 | STATE_CHANGED（含版本或资格变化）、TRIP_FULL、TIME_CONFLICT、TRIP_EXPIRED、IDEMPOTENCY_CONFLICT、DM_LIMIT_REACHED、GROUP_READ_ONLY；刷新当前资源或按具体原因提示 |
 | 413 / 415 | FILE_TOO_LARGE / UNSUPPORTED_MEDIA_TYPE；缩小文件或更换图像格式 |
 | 429 / 503 | RATE_LIMITED / RETRY_LATER；按 Retry-After 秒数退避，关键操作沿用原键 |
+| 500 | INTERNAL_ERROR；服务端未预期异常，客户端只展示通用提示并携带 requestId 联系排查，不根据该码重试写操作 |
 
 ## 2. 共享字段
 
@@ -404,7 +405,7 @@
 响应示例：`200`
 
 ```json
-{"origin":{"placeId":null,"text":"校南门"},"destination":{"placeId":"9","text":"高铁站"},"timeMode":"WINDOW","departureStart":"2027-01-08T08:00:00Z","departureEnd":"2027-01-08T08:30:00Z","travelMode":"TAXI","desiredCompanions":2,"tripId":"101","version":"1","status":"ACTIVE","paused":false,"capacity":2,"confirmedCount":0,"remainingSeats":2,"owner":{"userId":"11","nickname":"小林","school":null,"college":null,"gender":null,"avatarUrl":null},"passengerSeats":null,"arrivalDeadline":null,"notes":null,"costNotes":null,"updatedAt":"2027-01-07T01:00:00Z","groupConversationId":null}
+{"origin":{"placeId":null,"text":"校南门"},"destination":{"placeId":"9","text":"高铁站"},"timeMode":"WINDOW","departureStart":"2027-01-08T08:00:00Z","departureEnd":"2027-01-08T08:30:00Z","travelMode":"TAXI","desiredCompanions":2,"tripId":"101","version":"1","status":"ACTIVE","paused":false,"capacity":2,"confirmedCount":0,"remainingSeats":2,"owner":{"userId":"11","nickname":"小林","school":null,"college":null,"gender":null,"avatarUrl":null},"passengerSeats":null,"arrivalDeadline":null,"notes":null,"costNotes":null,"updatedAt":"2027-01-07T01:00:00Z","groupConversationId":null,"viewerApplicationStatus":null}
 ```
 
 groupConversationId 仅在本人拥有阅读资格时给出。分享链接复用本端点；隐藏行程返回 NOT_FOUND。
@@ -516,7 +517,7 @@ groupConversationId 仅在本人拥有阅读资格时给出。分享链接复用
 响应示例：`200`
 
 ```json
-{"items":[{"applicationId":"201","tripId":"101","userId":"12","status":"PENDING","closeReason":null,"note":"一人同行","applicant":{"userId":"12","nickname":"小周","school":null,"college":null,"gender":null,"avatarUrl":null}}],"nextCursor":null}
+{"items":[{"applicationId":"201","tripId":"101","userId":"12","status":"PENDING","closeReason":null,"note":"一人同行","createdAt":"2027-01-07T01:00:00Z","applicant":{"userId":"12","nickname":"小周"}}],"nextCursor":null}
 ```
 
 按申请 ID 倒序。待审记录可操作；不具有相应公开资料权限时仅保留业务所需摘要。
@@ -530,7 +531,7 @@ groupConversationId 仅在本人拥有阅读资格时给出。分享链接复用
 响应示例：`200`
 
 ```json
-{"items":[{"applicationId":"201","tripId":"101","userId":"12","status":"PENDING","closeReason":null,"tripSummary":{"tripId":"101","status":"ACTIVE"},"participationId":null,"endReason":null}],"nextCursor":null}
+{"items":[{"applicationId":"201","tripId":"101","userId":"12","status":"PENDING","closeReason":null,"tripSummary":{"originText":"校南门","destinationText":"高铁站","departureStart":"2027-01-08T08:00:00Z","status":"ACTIVE"},"participationId":null,"endReason":null}],"nextCursor":null}
 ```
 
 失去详情访问权限后仍返回申请结果及最小摘要；曾获批记录按当次参与补充退出原因。

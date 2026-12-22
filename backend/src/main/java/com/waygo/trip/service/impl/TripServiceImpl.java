@@ -257,7 +257,8 @@ public class TripServiceImpl implements TripService {
         (String) row.get("notes"),
         (String) row.get("costNotes"),
         instant(row.get("updatedAt")),
-        (String) row.get("groupConversationId"));
+        (String) row.get("groupConversationId"),
+        (String) row.get("viewerApplicationStatus"));
   }
 
   @Override

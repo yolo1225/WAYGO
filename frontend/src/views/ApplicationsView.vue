@@ -6,6 +6,7 @@ import { apiError, useCollection } from '../composables/useCollection'
 import FeedbackState from '../components/FeedbackState.vue'
 import ConfirmDialog from '../components/ConfirmDialog.vue'
 interface Application {applicationId:string;tripId:string;status:string;closeReason?:string;endReason?:string;tripSummary?:{originText?:string;destinationText?:string;departureStart?:string;status?:string}}
+const reasonLabels: Record<string, string> = { USER_WITHDRAWAL: '你已主动撤回申请', TIME_CONFLICT: '因其他出行安排时间冲突，系统已自动撤回', BLOCKED: '申请已终止', CANCELLED: '行程已取消', EXPIRED: '行程已过期', LEFT: '已退出本次同行', CANCELLED_BY_OWNER: '行程已取消', EXPIRED_TRIP: '行程已结束' }
 const filter=ref(''), selected=ref<Application|null>(null),busy=ref(false),actionError=ref(''),status=ref('')
 const {items,loading,error,nextCursor,load}=useCollection<Application>(()=>`/me/applications?status=${filter.value}`)
 let key=''
@@ -67,7 +68,7 @@ async function withdraw(){if(!selected.value||busy.value)return;busy.value=true;
           v-if="item.closeReason || item.endReason"
           class="muted"
         >
-          {{ item.endReason || item.closeReason }}
+          {{ reasonLabels[item.endReason || item.closeReason || ''] || item.endReason || item.closeReason }}
         </p><p class="privacy-note">
           行程不可访问时仍保留申请结果和必要摘要。
         </p><div class="action-row">

@@ -1,0 +1,103 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE mapper PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN" "https://mybatis.org/dtd/mybatis-3-mapper.dtd">
+<mapper namespace="com.waygo.trip.mapper.ApplicationMapper">
+  <select id="lockSchedule" resultType="long">SELECT user_id FROM user_schedule_lock WHERE user_id=#{userId} FOR UPDATE</select>
+  <select id="trip" resultType="map">
+    SELECT t.id,t.owner_id,t.status,t.paused,t.departure_start,t.departure_end,t.desired_companions,t.passenger_seats,t.travel_mode,
+      CASE WHEN t.travel_mode=2 THEN LEAST(t.desired_companions,COALESCE(t.passenger_seats,t.desired_companions)) ELSE t.desired_companions END AS capacity,
+      (SELECT COUNT(*) FROM current_participation cp JOIN trip_participation p ON p.id=cp.participation_id WHERE cp.trip_id=t.id AND p.kind=2) AS confirmed
+    FROM trip t WHERE t.id=#{tripId} FOR UPDATE
+  </select>
+  <update id="reserveSeat">UPDATE trip SET confirmed_count=confirmed_count+1 WHERE id=#{tripId} AND confirmed_count &lt; CASE WHEN travel_mode=2 THEN LEAST(desired_companions,COALESCE(passenger_seats,desired_companions)) ELSE desired_companions END</update>
+  <select id="tripSnapshot" resultType="map">
+    SELECT t.id,t.owner_id,t.status,t.paused,t.departure_start,t.departure_end,t.desired_companions,t.passenger_seats,t.travel_mode,
+      CASE WHEN t.travel_mode=2 THEN LEAST(t.desired_companions,COALESCE(t.passenger_seats,t.desired_companions)) ELSE t.desired_companions END AS capacity,
+      (SELECT COUNT(*) FROM current_participation cp JOIN trip_participation p ON p.id=cp.participation_id WHERE cp.trip_id=t.id AND p.kind=2) AS confirmed
+    FROM trip t WHERE t.id=#{tripId}
+  </select>
+  <select id="application" resultType="map">
+    SELECT a.id,a.trip_id,a.user_id,a.status,a.close_reason AS closeReason,a.note,a.created_at AS createdAt,
+      CAST(tp.id AS CHAR) AS participationId,
+      CASE tp.end_reason WHEN 1 THEN 'LEFT' WHEN 2 THEN 'CANCELLED' WHEN 3 THEN 'EXPIRED' END AS endReason,
+      t.owner_id AS ownerId,t.origin_text AS originText,t.destination_text AS destinationText,
+      t.departure_start AS departureStart,t.departure_end AS departureEnd,
+      CASE WHEN t.status=2 THEN 'CANCELLED' WHEN t.status=3 OR t.departure_end&lt;=UTC_TIMESTAMP(3) THEN 'EXPIRED' ELSE 'ACTIVE' END AS tripStatus,p.nickname
+    FROM trip_application a JOIN trip t ON t.id=a.trip_id JOIN user_profile p ON p.user_id=a.user_id
+      LEFT JOIN trip_participation tp ON tp.application_id=a.id WHERE a.id=#{applicationId} FOR UPDATE
+  </select>
+  <select id="applicationSnapshot" resultType="map">
+    SELECT a.id,a.trip_id,a.user_id,a.status,a.close_reason AS closeReason,a.note,a.created_at AS createdAt,
+      CAST(tp.id AS CHAR) AS participationId,
+      CASE tp.end_reason WHEN 1 THEN 'LEFT' WHEN 2 THEN 'CANCELLED' WHEN 3 THEN 'EXPIRED' END AS endReason,
+      t.owner_id AS ownerId,t.departure_start AS departureStart,t.departure_end AS departureEnd,p.nickname
+    FROM trip_application a JOIN trip t ON t.id=a.trip_id JOIN user_profile p ON p.user_id=a.user_id
+      LEFT JOIN trip_participation tp ON tp.application_id=a.id WHERE a.id=#{applicationId}
+  </select>
+  <select id="findCurrent" resultType="map">SELECT application_id FROM current_application WHERE trip_id=#{tripId} AND user_id=#{userId}</select>
+  <select id="findParticipation" resultType="map">SELECT participation_id FROM current_participation WHERE trip_id=#{tripId} AND user_id=#{userId}</select>
+  <select id="findRejection" resultType="map">SELECT application_id FROM application_rejection WHERE trip_id=#{tripId} AND user_id=#{userId}</select>
+  <select id="blocked" resultType="boolean">SELECT EXISTS(SELECT 1 FROM user_block WHERE (actor_id=#{one} AND target_id=#{two}) OR (actor_id=#{two} AND target_id=#{one}))</select>
+  <select id="findIdempotency" resultType="map">SELECT request_digest AS digest,http_status AS httpStatus,CAST(result_summary AS CHAR) AS summary FROM request_idempotency WHERE user_id=#{userId} AND route_key=#{route} AND idempotency_key=#{key} AND expires_at&gt;UTC_TIMESTAMP(3) FOR UPDATE</select>
+  <delete id="deleteExpiredIdempotency">DELETE FROM request_idempotency WHERE user_id=#{userId} AND route_key=#{route} AND idempotency_key=#{key} AND expires_at&lt;=UTC_TIMESTAMP(3)</delete>
+  <insert id="insertIdempotency">INSERT INTO request_idempotency(user_id,route_key,idempotency_key,request_digest,expires_at) VALUES(#{userId},#{route},#{key},#{digest},DATE_ADD(UTC_TIMESTAMP(3),INTERVAL 24 HOUR)) ON DUPLICATE KEY UPDATE idempotency_key=VALUES(idempotency_key)</insert>
+  <update id="completeIdempotency">UPDATE request_idempotency SET http_status=#{status},result_summary=CAST(#{result} AS JSON) WHERE user_id=#{userId} AND route_key=#{route} AND idempotency_key=#{key}</update>
+  <select id="listForTrip" resultType="map">
+    SELECT CAST(a.id AS CHAR) AS applicationId,CAST(a.trip_id AS CHAR) AS tripId,CAST(a.user_id AS CHAR) AS userId,
+      CASE WHEN a.status=1 AND (t.status IN (2,3) OR t.departure_end&lt;=UTC_TIMESTAMP(3)) THEN 'TERMINATED'
+        ELSE CASE a.status WHEN 1 THEN 'PENDING' WHEN 2 THEN 'ACCEPTED' WHEN 3 THEN 'REJECTED' WHEN 4 THEN 'WITHDRAWN' ELSE 'TERMINATED' END END AS status,
+      CASE WHEN a.status=1 AND (t.status IN (2,3) OR t.departure_end&lt;=UTC_TIMESTAMP(3)) THEN CASE WHEN t.status=2 THEN 'CANCELLED' ELSE 'EXPIRED' END
+        ELSE CASE a.close_reason WHEN 1 THEN 'USER_WITHDRAWAL' WHEN 2 THEN 'TIME_CONFLICT' WHEN 3 THEN 'BLOCKED' WHEN 4 THEN 'CANCELLED' WHEN 5 THEN 'EXPIRED' END END AS closeReason,
+      a.note,a.created_at AS createdAt,
+      CASE WHEN EXISTS(SELECT 1 FROM user_block b WHERE (b.actor_id=a.user_id AND b.target_id=t.owner_id) OR (b.actor_id=t.owner_id AND b.target_id=a.user_id)) THEN NULL ELSE p.nickname END AS nickname,
+      t.origin_text AS originText,t.destination_text AS destinationText,
+      t.departure_start AS departureStart,
+      CASE WHEN t.status=2 THEN 'CANCELLED' WHEN t.status=3 OR t.departure_end&lt;=UTC_TIMESTAMP(3) THEN 'EXPIRED' ELSE 'ACTIVE' END AS tripStatus
+    FROM trip_application a JOIN user_profile p ON p.user_id=a.user_id JOIN trip t ON t.id=a.trip_id
+    WHERE a.trip_id=#{tripId} AND (#{status} IS NULL OR
+      (CASE WHEN a.status=1 AND (t.status IN (2,3) OR t.departure_end&lt;=UTC_TIMESTAMP(3)) THEN 5 ELSE a.status END)=#{status})
+    ORDER BY a.id DESC LIMIT #{limit} OFFSET #{offset}
+  </select>
+  <select id="listMine" resultType="map">
+    SELECT CAST(a.id AS CHAR) AS applicationId,CAST(a.trip_id AS CHAR) AS tripId,CAST(a.user_id AS CHAR) AS userId,
+      CASE WHEN a.status=1 AND (t.status IN (2,3) OR t.departure_end&lt;=UTC_TIMESTAMP(3)) THEN 'TERMINATED'
+        ELSE CASE a.status WHEN 1 THEN 'PENDING' WHEN 2 THEN 'ACCEPTED' WHEN 3 THEN 'REJECTED' WHEN 4 THEN 'WITHDRAWN' ELSE 'TERMINATED' END END AS status,
+      CASE WHEN a.status=1 AND (t.status IN (2,3) OR t.departure_end&lt;=UTC_TIMESTAMP(3)) THEN CASE WHEN t.status=2 THEN 'CANCELLED' ELSE 'EXPIRED' END
+        ELSE CASE a.close_reason WHEN 1 THEN 'USER_WITHDRAWAL' WHEN 2 THEN 'TIME_CONFLICT' WHEN 3 THEN 'BLOCKED' WHEN 4 THEN 'CANCELLED' WHEN 5 THEN 'EXPIRED' END END AS closeReason,
+      a.note,a.created_at AS createdAt,
+      CASE WHEN EXISTS(SELECT 1 FROM user_block b WHERE (b.actor_id=a.user_id AND b.target_id=t.owner_id) OR (b.actor_id=t.owner_id AND b.target_id=a.user_id)) THEN NULL ELSE t.origin_text END AS originText,
+      CASE WHEN EXISTS(SELECT 1 FROM user_block b WHERE (b.actor_id=a.user_id AND b.target_id=t.owner_id) OR (b.actor_id=t.owner_id AND b.target_id=a.user_id)) THEN NULL ELSE t.destination_text END AS destinationText,
+      t.departure_start AS departureStart,t.departure_end AS departureEnd,
+      CASE WHEN t.status=2 THEN 'CANCELLED' WHEN t.status=3 OR t.departure_end&lt;=UTC_TIMESTAMP(3) THEN 'EXPIRED' ELSE 'ACTIVE' END AS tripStatus,
+      CAST(tp.id AS CHAR) AS participationId,CASE tp.end_reason WHEN 1 THEN 'LEFT' WHEN 2 THEN 'CANCELLED' WHEN 3 THEN 'EXPIRED' END AS endReason
+    FROM trip_application a JOIN trip t ON t.id=a.trip_id LEFT JOIN trip_participation tp ON tp.application_id=a.id
+    WHERE a.user_id=#{userId} AND (#{status} IS NULL OR
+      (CASE WHEN a.status=1 AND (t.status IN (2,3) OR t.departure_end&lt;=UTC_TIMESTAMP(3)) THEN 5 ELSE a.status END)=#{status})
+    ORDER BY a.id DESC LIMIT #{limit} OFFSET #{offset}
+  </select>
+  <select id="conflicts" resultType="map">
+    SELECT t.id AS tripId,t.departure_start AS departureStart,t.departure_end AS departureEnd
+    FROM trip t LEFT JOIN current_participation cp ON cp.trip_id=t.id AND cp.user_id=#{userId}
+    WHERE t.id&lt;&gt;#{tripId} AND t.status=1 AND t.departure_end&gt;UTC_TIMESTAMP(3)
+      AND (t.owner_id=#{userId} OR cp.user_id IS NOT NULL)
+  </select>
+  <select id="conflictingApplications" resultType="map">
+    SELECT a.id AS applicationId,a.user_id AS userId,t.id AS tripId,t.departure_start AS departureStart,t.departure_end AS departureEnd
+    FROM current_application c JOIN trip_application a ON a.id=c.application_id JOIN trip t ON t.id=c.trip_id
+    WHERE c.user_id=#{userId} AND t.id&lt;&gt;#{tripId} AND t.status=1 AND t.departure_end&gt;UTC_TIMESTAMP(3)
+      AND t.departure_start&lt;=(SELECT departure_end FROM trip WHERE id=#{tripId})
+      AND t.departure_end&gt;=(SELECT departure_start FROM trip WHERE id=#{tripId})
+    ORDER BY t.id
+  </select>
+  <insert id="create">INSERT INTO trip_application(trip_id,user_id,note,status,created_at) VALUES(#{tripId},#{userId},#{note},1,UTC_TIMESTAMP(3))</insert>
+  <insert id="pointCurrent">INSERT INTO current_application(trip_id,user_id,application_id) VALUES(#{tripId},#{userId},#{applicationId})</insert>
+  <update id="change">UPDATE trip_application SET status=#{status},close_reason=#{reason},resolved_at=UTC_TIMESTAMP(3) WHERE id=#{applicationId} AND status=1</update>
+  <delete id="removeCurrent">DELETE FROM current_application WHERE application_id=#{applicationId}</delete>
+  <insert id="rejectFlag">INSERT INTO application_rejection(trip_id,user_id,application_id) VALUES(#{tripId},#{userId},#{applicationId})</insert>
+  <insert id="createParticipation">INSERT INTO trip_participation(trip_id,user_id,application_id,kind,joined_at) VALUES(#{tripId},#{userId},#{applicationId},2,UTC_TIMESTAMP(3))</insert>
+  <select id="lastInsertedId" resultType="long">SELECT LAST_INSERT_ID()</select>
+  <insert id="createEvent">INSERT INTO outbox_event(event_type,aggregate_id,status,next_attempt_at,created_at) VALUES(#{type},#{aggregateId},1,UTC_TIMESTAMP(3),UTC_TIMESTAMP(3))</insert>
+  <insert id="notify">INSERT INTO notification(recipient_id,event_id,kind,trip_id,application_id,created_at) VALUES(#{recipientId},#{eventId},#{kind},#{tripId},#{applicationId},UTC_TIMESTAMP(3))</insert>
+  <insert id="pointParticipation">INSERT INTO current_participation(trip_id,user_id,participation_id) VALUES(#{tripId},#{userId},#{participationId})</insert>
+  <insert id="createGroupIfNeeded">INSERT INTO conversation(kind,trip_id,created_at) SELECT 2,#{tripId},UTC_TIMESTAMP(3) WHERE (SELECT COUNT(*) FROM current_participation WHERE trip_id=#{tripId})&gt;=3 ON DUPLICATE KEY UPDATE id=id</insert>
+  <insert id="addCurrentGroupMembers">INSERT IGNORE INTO group_membership(participation_id,trip_id,user_id,conversation_id,first_visible_seq) SELECT cp.participation_id,cp.trip_id,cp.user_id,c.id,c.last_seq+1 FROM current_participation cp JOIN conversation c ON c.trip_id=cp.trip_id AND c.kind=2 WHERE cp.trip_id=#{tripId}</insert>
+</mapper>

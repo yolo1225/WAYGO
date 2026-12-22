@@ -1,11 +1,15 @@
 package com.waygo.trip.controller;
 
+import com.waygo.trip.dto.request.CreateApplicationRequest;
+import com.waygo.trip.dto.response.ApplicationListResponse;
+import com.waygo.trip.dto.response.ApplicationResponse;
 import com.waygo.trip.dto.response.MyTripsResponse;
 import com.waygo.trip.dto.response.TripDetailResponse;
 import com.waygo.trip.dto.response.TripDraftListResponse;
 import com.waygo.trip.dto.response.TripDraftResponse;
 import com.waygo.trip.dto.response.TripListResponse;
 import com.waygo.trip.dto.response.TripMutationResponse;
+import com.waygo.trip.service.ApplicationService;
 import com.waygo.trip.service.TripService;
 import jakarta.servlet.http.HttpServletRequest;
 import org.springframework.http.HttpStatus;
@@ -24,9 +28,11 @@ import tools.jackson.databind.JsonNode;
 @RequestMapping("/api/v1")
 public class TripController {
   private final TripService trips;
+  private final ApplicationService applications;
 
-  public TripController(TripService trips) {
+  public TripController(TripService trips, ApplicationService applications) {
     this.trips = trips;
+    this.applications = applications;
   }
 
   @PostMapping("/trip-drafts")
@@ -81,5 +87,39 @@ public class TripController {
   @GetMapping("/me/trips")
   public MyTripsResponse myTrips(HttpServletRequest request) {
     return trips.listMyTrips(request);
+  }
+
+  @PostMapping("/trips/{id}/applications")
+  public ResponseEntity<ApplicationResponse> apply(
+      @PathVariable String id,
+      @RequestBody(required = false) CreateApplicationRequest body,
+      HttpServletRequest request) {
+    return ResponseEntity.status(HttpStatus.CREATED).body(applications.apply(id, body, request));
+  }
+
+  @GetMapping("/trips/{id}/applications")
+  public ApplicationListResponse tripApplications(
+      @PathVariable String id, HttpServletRequest request) {
+    return applications.listForTrip(id, request);
+  }
+
+  @GetMapping("/me/applications")
+  public ApplicationListResponse myApplications(HttpServletRequest request) {
+    return applications.listMine(request);
+  }
+
+  @PostMapping("/applications/{id}/accept")
+  public ApplicationResponse accept(@PathVariable String id, HttpServletRequest request) {
+    return applications.accept(id, request);
+  }
+
+  @PostMapping("/applications/{id}/reject")
+  public ApplicationResponse reject(@PathVariable String id, HttpServletRequest request) {
+    return applications.reject(id, request);
+  }
+
+  @PostMapping("/applications/{id}/withdraw")
+  public ApplicationResponse withdraw(@PathVariable String id, HttpServletRequest request) {
+    return applications.withdraw(id, request);
   }
 }

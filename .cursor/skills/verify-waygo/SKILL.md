@@ -1,6 +1,6 @@
 ---
 name: verify-waygo
-description: 用隔离的本地浏览器验证 WAYGO 移动优先 Web 界面的登录、注册入口及路由守卫。在修改页面、表单或导航后运行，并保留可复核的交互证据。
+description: 用隔离的本地浏览器验证 WAYGO 移动优先 Web 界面的登录、注册入口、路由守卫及 Issue #3 同行申请、审核、名额和时间冲突。在修改页面、表单或导航后运行，并保留可复核的交互证据。
 ---
 
 # Verify WAYGO
@@ -19,7 +19,7 @@ npm ci --prefix .cursor/skills/verify-waygo
 
 相同端口禁止并行使用，配置拒绝复用现有监听器。并行验证使用独立 PowerShell 会话，给每个会话设置不同的 `$env:WAYGO_VERIFY_PORT`。不接管已有开发实例。
 
-Spring Boot 和 MySQL 是独立的服务验证范围。仓库根目录的 `./dev.ps1 backend` 会用开发库启动 Flyway。若另行验证后端，确认 Spring Boot 完成启动且 `http://127.0.0.1:8080/actuator/health` 报告 UP，再检查 `/api/v1/health`。遵循根 README 的停止流程，只关闭本轮创建的实例。生成技能时本机 Docker Linux 引擎不可连接，未验证后端启动、迁移或数据写入。
+Spring Boot 和 MySQL 是独立的服务验证范围。仓库根目录的 `./dev.ps1 backend` 会用开发库启动 Flyway。若另行验证后端，确认 Spring Boot 完成启动且 `http://127.0.0.1:8080/actuator/health/readiness` 报告 UP，再检查 `/api/v1/health`。聚合 `/actuator/health` 可能因非就绪组件返回 DOWN，不作为浏览器业务验收的启动门禁。遵循根 README 的停止流程，只关闭本轮创建的实例。生成技能时本机 Docker Linux 引擎不可连接，未验证后端启动、迁移或数据写入。
 
 ## Doctor
 
@@ -58,3 +58,24 @@ Playwright 结束时关闭本轮浏览器并停止它启动的 Vite，失败路�
 ### Issue #2 行程验收
 
 运行 `& ./.cursor/skills/verify-waygo/run.ps1 issue2`。详见 [行程草稿](features/issue2-drafts.md)、[行程发布](features/issue2-publish.md)和[大厅搜索与详情](features/issue2-hall.md)。先启动 `./dev.ps1 backend-issue1`，并在当前 PowerShell 会话设置 `WAYGO_ISSUE2_EMAIL`、`WAYGO_ISSUE2_PASSWORD`、`WAYGO_ISSUE2_VIEWER_EMAIL` 和 `WAYGO_ISSUE2_VIEWER_PASSWORD` 为两个已填写昵称的隔离测试账号。另一个 issue2 API 地址可通过 `WAYGO_ISSUE2_API` 设置。验收真实草稿持久化、版本控制、发布幂等、冲突校验、第二账号大厅可见性和详情读回。
+
+### Issue #3 同行申请与审核
+
+先按 Launch 安装依赖，阅读[申请地图](features/issue3.md)。根目录执行以下命令，只检查前端和三个访客入口。没有后端时也能运行，不能据此判定业务通过。
+
+```powershell
+& ./.cursor/skills/verify-waygo/run.ps1 doctor
+& ./.cursor/skills/verify-waygo/run.ps1 issue3-entry
+```
+
+完整验收复用 Issue #1 本机专用栈。先用 `docker compose -p waygo-issue1 --profile issue1 ps -a` 检查归属，已有其他任务使用时不要并行。需要 Docker、MySQL 3307、Mailpit 1026/8026 和空闲的 8080。终端 A 执行 `./dev.ps1 backend-issue1`，等待 Flyway 迁移完成和 Started WaygoApplication。终端 B 执行以下命令。
+
+```powershell
+$env:WAYGO_ISSUE3_API = 'http://localhost:8080'
+Invoke-RestMethod "$env:WAYGO_ISSUE3_API/actuator/health/readiness"
+& ./.cursor/skills/verify-waygo/run.ps1 issue3
+```
+
+就绪检查应为 UP。脚本通过真实注册、登录、补昵称创建四个随机账号，先验证新用户申请列表可读，再发布未来行程。缺少 GET /api/v1/me/applications 等接口时必须失败。两组并发分别验证相交时段仅一次获批和最后一席仅一人占位。成功要求两项测试均通过。按控制台输出目录复核 trace.zip、apply.png、history.png 和报告附件 results.json。跟踪包含本地会话数据，不上传。
+
+结束或失败均由 Playwright 释放浏览器、请求上下文和 Vite。仅当本轮创建专用栈时，在 A 按 Ctrl+C，再执行 `docker compose -p waygo-issue1 --profile issue1 down`。默认保留测试库，随机账号隔离重跑。仅在确认卷也是本轮新建且可丢弃时给 down 加 `--volumes`。保留 target/waygo-verification 下的证据。
