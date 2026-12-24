@@ -1,91 +1,107 @@
 ---
 name: verify-waygo
-description: 用隔离的本地浏览器验证 WAYGO 移动优先 Web 界面的登录、注册入口、路由守卫及 Issue #3 同行申请、审核、名额和时间冲突。在修改页面、表单或导航后运行，并保留可复核的交互证据。
+description: 使用真实本地 API 和 Edge 浏览器验收 WAYGO 的账号、行程发布、申请审核及生命周期用户路径，保存可复核的交互证据。业务验收由用户按需执行。
 ---
 
 # Verify WAYGO
 
+本技能负责真实应用的 API 和浏览器端到端验收。单元、数据库集成测试及工程门禁的入口和覆盖缺口统一记录在 [测试策略与覆盖矩阵](../../../docs/WAYGO_测试策略与覆盖矩阵.md)。用户未要求时，代理只维护场景及执行静态检查。全局 create-verification-skill 无需随 ticket 重建。
+
 ## Launch
 
-从仓库根目录执行。先用 PowerShell 配置的 Node 22.22.0。若解析到了 NVM shim，再将 `D:\develop\nvm\v22.22.0` 放到当前会话 PATH 首位。浏览器使用本机 Microsoft Edge。
+以下是所有功能地图共用的环境流程。各地图只记录业务操作和特有前置条件。
 
-```powershell
+从仓库根目录执行。优先使用 PowerShell profile 配置的 Node.js，若命中失效 NVM shim，为当前会话将 D:\develop\nvm\v22.22.0 放到 PATH 首位。浏览器使用本机 Microsoft Edge。首次使用或锁文件变化后安装依赖。
+
+~~~powershell
 npm ci --prefix frontend
 npm ci --prefix .cursor/skills/verify-waygo
-& ./.cursor/skills/verify-waygo/run.ps1 doctor
-```
+~~~
 
-每次调用启动本 checkout 的 `npm run dev -- --host 127.0.0.1 --port 41739 --strictPort`。浏览器使用新的临时上下文，视口为 390 × 844。没有登录状态、数据库迁移或人工种子需要准备。现有访客页面来自真实 Vue 应用，使用当前工作树源码。测试结束自动关闭本轮浏览器和 Vite。
+每次 runner 调用启动当前 checkout 的 Vite，独占默认端口 41739，创建 390 × 844 临时浏览器上下文。WAYGO_VERIFY_PORT 可指定其他端口，配置拒绝接管已启动的 Vite。测试结束自动关闭本轮浏览器和 Vite。业务测试另外需要真实后端，runner 不负责启动数据库和 Spring Boot。
 
-相同端口禁止并行使用，配置拒绝复用现有监听器。并行验证使用独立 PowerShell 会话，给每个会话设置不同的 `$env:WAYGO_VERIFY_PORT`。不接管已有开发实例。
+### 隔离 API 栈
 
-Spring Boot 和 MySQL 是独立的服务验证范围。仓库根目录的 `./dev.ps1 backend` 会用开发库启动 Flyway。若另行验证后端，确认 Spring Boot 完成启动且 `http://127.0.0.1:8080/actuator/health/readiness` 报告 UP，再检查 `/api/v1/health`。聚合 `/actuator/health` 可能因非就绪组件返回 DOWN，不作为浏览器业务验收的启动门禁。遵循根 README 的停止流程，只关闭本轮创建的实例。生成技能时本机 Docker Linux 引擎不可连接，未验证后端启动、迁移或数据写入。
+issue1 至 issue4 共用已有的 waygo-issue1 本地专用栈。需要 Docker、JDK 21、Maven，以及空闲的 MySQL 3307 和后端 8080 端口。当前阶段不接 SMTP，启动脚本只启动 MySQL，不启动 Mailpit。先确认归属，已有任务使用时避免并行复用。
+
+~~~powershell
+docker compose -p waygo-issue1 ps -a
+# 终端 A，保持后端前台运行
+./dev.ps1 backend-issue1
+~~~
+
+等待 Flyway 完成和 Started WaygoApplication。终端 B 检查服务就绪和业务健康接口。
+
+~~~powershell
+Invoke-RestMethod 'http://localhost:8080/actuator/health/readiness'
+Invoke-RestMethod 'http://localhost:8080/api/v1/health'
+~~~
+
+就绪结果必须为 UP。Issue #1 API fixture 使用 readiness，不将邮件服务作为前置条件。dev.ps1 在本地后端启动时关闭 mail 健康检查。缺数据库、迁移失败或数据准备失败仍阻断验收。
+
+runner 的 API 默认地址为 http://localhost:8080。可分别通过 WAYGO_ISSUE1_API 至 WAYGO_ISSUE4_API 指定其他本机 HTTP(S) origin，runner 会设置 Vite 代理使用的 WAYGO_API_TARGET。只使用本地隔离测试数据。Issue #1 两个依赖邮件的重设场景保留为显式 skip，并标记 SMTP deferred；它们属于延期资产，不计入当前通过范围。接入 SMTP 后需恢复场景和环境配置，再验证邮件链路。
 
 ## Doctor
 
-运行 `& ./.cursor/skills/verify-waygo/run.ps1 doctor`。就绪条件为当前工作树的 Vite 独占验证端口，Edge 打开根地址后到达 `/login?redirect=/trips`，能看到登录标题并能编辑邮箱。登录页对访客隐藏主导航。HTTP 端口开放只是启动过程中的第一步。当前基线没有认证会话可检查。改动若有意改变入口契约，应同步更新 readiness 断言并记录原因。
+~~~powershell
+& ./.cursor/skills/verify-waygo/run.ps1 doctor
+~~~
+
+真实页面打开 / 后应到达 /login?redirect=/trips，登录标题可见，邮箱可编辑。它检查访客入口，不证明后端、认证会话或数据库可用。业务运行前还需执行 Launch 中的后端检查。页面入口变更时同步维护 journeys.spec.mjs 和功能地图。
 
 ## Drive
 
-从 [功能地图](features/README.md) 选择用户路径。用其相应的 `run.ps1` 命令，或传 `all` 运行所有现有自动化场景。现有测试的每个场景都会先执行 Doctor 断言。新增验证时优先用角色和可见名称，保持浏览器真实点击、输入和导航。
+统一调用 run.ps1，参数见下表。从 [功能地图](features/README.md) 选择路径，新增场景复用现有 runner 和环境流程。优先使用 ARIA 角色、可见名称和真实导航。
+
+~~~powershell
+& ./.cursor/skills/verify-waygo/run.ps1 issue4
+~~~
+
+| 参数 | 范围 | 特有前置条件 |
+| --- | --- | --- |
+| doctor | 访客入口就绪 | 不需要后端 |
+| all | 仅 journeys.spec.mjs 基础页面回归 | 包含无效登录反馈，不能证明业务完整通过 |
+| login feedback / registration navigation / protected navigation | 基础回归中的单条路径 | 含空格的参数加引号 |
+| issue1 | 注册、昵称准入、退出、会话和资料公开范围 | 隔离 API，随机账号，无 SMTP；邮件重设延期 |
+| issue2 | 草稿、发布、大厅与详情 | 隔离 API，两个已填昵称的专用账号，设置 WAYGO_ISSUE2_EMAIL、WAYGO_ISSUE2_PASSWORD、WAYGO_ISSUE2_VIEWER_EMAIL、WAYGO_ISSUE2_VIEWER_PASSWORD |
+| issue3-entry | 三条访客深链登录保护 | 不需要后端，不能代替 issue3 |
+| issue3 | 申请、审核、历史和并发名额 / 时间冲突 | 隔离 API，随机账号 |
+| issue4 | 暂停、恢复、编辑、取消、退出和历史通知 | 隔离 API，随机账号；自动过期边界由独立后端测试覆盖 |
+| design | 320 / 390 / 768 / 1440px 响应式视觉检查 | 使用请求拦截数据，本地手动执行，不证明真实后端行为 |
+
+all 不包含 Issue #1–#4 或 design。各 Issue 场景有自己的数据和断言，不保证每条都执行 Doctor。需要入口排查时单独运行 Doctor。
 
 ## Evidence
 
-每次调用会打印独立的 `target/waygo-verification/<GUID>/` 路径，包含 Playwright 交互轨迹和场景截图。交付时引用实际路径，报告执行入口、动作、可见结果和已检查的副作用。失败也保留轨迹。依赖安装或浏览器启动前失败时，可能没有轨迹，保留终端错误。
+runner 打印独立的 target/waygo-verification/<GUID>/ 目录。保留 Playwright trace、失败截图及场景主动生成的截图和 JSON 附件。交付时记录实际执行入口、动作、结果和副作用，未运行只标记未运行。启动前失败可能没有 trace，应保留终端错误。
 
-从真实页面验证，避免直接修改组件状态。提交类路径应同时验证界面反馈与可观察的网络或持久化结果。只有生产架构已隔离的外部边界才使用替身。表单当前仅给出前端确认，不能凭状态文字宣称后端已写入。若使用试运行，检查请求、文件或其他承诺不会变动的状态。
+提交类路径同时检查界面反馈与接口读回或持久化副作用。真实用户路径通过点击、输入和导航驱动，不直接设置组件状态，也不用额外 API 请求补做失败的 UI 操作。只有生产架构已隔离的外部边界才使用替身。design 的拦截数据只证明布局和交互呈现。
 
-查看轨迹时，从仓库根目录运行以下命令，将路径换成当次生成的实际文件。
-
-```powershell
+~~~powershell
 node .cursor/skills/verify-waygo/node_modules/@playwright/test/cli.js show-trace <trace.zip>
-```
+~~~
+
+trace 可能包含本地会话、邮箱和令牌，分享前检查内容。保留失败证据，不能为通过测试削弱需求断言。
 
 ## Cleanup
 
-Playwright 结束时关闭本轮浏览器并停止它启动的 Vite，失败路径也由测试运行器清理。用 `Get-NetTCPConnection -LocalPort 41739 -State Listen -ErrorAction SilentlyContinue` 确认默认端口已释放，改过端口时查实际端口。若异常中断后端口仍被占用，先以进程命令行和父进程确认它来自本轮，再仅停止对应 PID。保留证据目录。测试不启动数据库，也不读写开发库。
+成功和失败后均关闭本轮浏览器、请求上下文和 Vite。异常中断时先确认进程命令行、父进程及端口归属，再只停止本轮启动的 PID，禁止按进程名批量结束。
+
+~~~powershell
+Get-NetTCPConnection -LocalPort 41739 -State Listen -ErrorAction SilentlyContinue
+~~~
+
+只在本轮创建专用 API 栈时，于终端 A 按 Ctrl+C 结束后端，再关闭对应 Compose 实例。
+
+~~~powershell
+docker compose -p waygo-issue1 down
+~~~
+
+默认保留测试库，随机账号隔离重跑。只有确认数据卷属于本轮且可丢弃时才删除卷。dev.ps1 stop 会停止两套 WAYGO 栈的容器，不适合作为本技能的定向清理入口。证据目录始终保留。
 
 ## Helpers
 
-- `run.ps1` 启动验证并为每次运行分配独立证据目录。可选值为 `doctor`、`login feedback`、`registration navigation`、`protected navigation` 和 `all`。
-- `playwright.config.mjs` 管理独占 Vite 与 Edge 上下文。验证依赖的锁文件独立于前端依赖。
-- `journeys.spec.mjs` 保存 Doctor 和用户路径断言。随 UI 改动更新 [功能地图](features/README.md)，可使用 `/maintain-verification-skill`。
-
-### Issue #1 验收开发
-
-运行 `& ./.cursor/skills/verify-waygo/run.ps1 issue1`。详见 [账号认证与个人资料](features/issue1-auth-profile.md)，包含 A01–A03 的接口断言、浏览器完整走查与环境前置条件。该入口独立于当前基线 `all`。使用专用本地环境，不接共享服务。
-
-### Issue #2 行程验收
-
-运行 `& ./.cursor/skills/verify-waygo/run.ps1 issue2`。详见 [行程草稿](features/issue2-drafts.md)、[行程发布](features/issue2-publish.md)和[大厅搜索与详情](features/issue2-hall.md)。先启动 `./dev.ps1 backend-issue1`，并在当前 PowerShell 会话设置 `WAYGO_ISSUE2_EMAIL`、`WAYGO_ISSUE2_PASSWORD`、`WAYGO_ISSUE2_VIEWER_EMAIL` 和 `WAYGO_ISSUE2_VIEWER_PASSWORD` 为两个已填写昵称的隔离测试账号。另一个 issue2 API 地址可通过 `WAYGO_ISSUE2_API` 设置。验收真实草稿持久化、版本控制、发布幂等、冲突校验、第二账号大厅可见性和详情读回。
-
-### Issue #3 同行申请与审核
-
-先按 Launch 安装依赖，阅读[申请地图](features/issue3.md)。根目录执行以下命令，只检查前端和三个访客入口。没有后端时也能运行，不能据此判定业务通过。
-
-```powershell
-& ./.cursor/skills/verify-waygo/run.ps1 doctor
-& ./.cursor/skills/verify-waygo/run.ps1 issue3-entry
-```
-
-完整验收复用 Issue #1 本机专用栈。先用 `docker compose -p waygo-issue1 --profile issue1 ps -a` 检查归属，已有其他任务使用时不要并行。需要 Docker、MySQL 3307、Mailpit 1026/8026 和空闲的 8080。终端 A 执行 `./dev.ps1 backend-issue1`，等待 Flyway 迁移完成和 Started WaygoApplication。终端 B 执行以下命令。
-
-```powershell
-$env:WAYGO_ISSUE3_API = 'http://localhost:8080'
-Invoke-RestMethod "$env:WAYGO_ISSUE3_API/actuator/health/readiness"
-& ./.cursor/skills/verify-waygo/run.ps1 issue3
-```
-
-就绪检查应为 UP。脚本通过真实注册、登录、补昵称创建四个随机账号，先验证新用户申请列表可读，再发布未来行程。缺少 GET /api/v1/me/applications 等接口时必须失败。两组并发分别验证相交时段仅一次获批和最后一席仅一人占位。成功要求两项测试均通过。按控制台输出目录复核 trace.zip、apply.png、history.png 和报告附件 results.json。跟踪包含本地会话数据，不上传。
-
-结束或失败均由 Playwright 释放浏览器、请求上下文和 Vite。仅当本轮创建专用栈时，在 A 按 Ctrl+C，再执行 `docker compose -p waygo-issue1 --profile issue1 down`。默认保留测试库，随机账号隔离重跑。仅在确认卷也是本轮新建且可丢弃时给 down 加 `--volumes`。保留 target/waygo-verification 下的证据。
-
-### Issue #4 行程生命周期与成员管理
-
-阅读 [Issue #4 功能地图](features/issue4.md)。先按上面的 Issue #3 本地栈流程启动隔离 API，将 `WAYGO_ISSUE4_API` 设为 `http://localhost:8080`，确认 `/actuator/health/readiness` 为 UP，再运行：
-
-```powershell
-& ./.cursor/skills/verify-waygo/run.ps1 issue4
-```
-
-该入口运行真实 API 生命周期场景和「我的行程」页面操作，随机创建账号与行程。它验证暂停/恢复、存量申请处理、关键条件编辑保护、成员退出和名额变化、取消历史与通知。当前工作树尚未实现 Issue #4 lifecycle endpoints/UI 操作，因此功能落地前预期会失败。后端业务单测和 Testcontainers 数据库副作用/过期集成测试须随生产服务实现补齐，详见功能地图。按 Issue #3 的规则只清理本轮启动的进程和 Compose 实例，保留证据。
+- run.ps1 选择上表场景、校验本地 API origin，并分配证据目录。
+- playwright.config.mjs 管理独占 Vite、Edge 和 trace，依赖锁文件与前端分开维护。
+- features/ 保存用户入口、业务操作、可观察结果及场景特有陷阱。公共环境说明只维护在本文件。
+- 分层测试覆盖与生命周期维护见项目测试文档，需求变化时同步更新文档和测试。工程门禁与业务测试的执行边界以根 AGENTS.md 为准。

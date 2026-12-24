@@ -10,8 +10,8 @@
 
 ## Driving it with Playwright
 
-运行 `& ./.cursor/skills/verify-waygo/run.ps1 'protected navigation'`。逐一点击四个链接，检查登录标题始终可见，redirect 分别匹配 /trips、/my-trips、/messages、/profile。轨迹保留每次点击和断言。验证品牌入口时，先用其他导航链接产生不同的 redirect，再点 WAYGO，检查 redirect 变为 /trips。
+运行 `& ./.cursor/skills/verify-waygo/run.ps1 'protected navigation'`。当前脚本点击「行程」「我的」「发现」，检查 redirect 保留为 /my-trips、/profile、/trips。消息和品牌入口如需验收，应补充独立断言。
 
 ## Gotchas
 
-当前工作树中即使页面已有展示代码，路由仍只开放访客页。行程搜索、详情、申请、发布以及消息发送无法从当前用户路径验证。验证这些业务时应报告前置条件失败，保留登录重定向的证据，不禁用守卫。
+此场景仅证明访客登录保护。完整业务需使用已登录账号执行对应 Issue 场景，不能据此判断行程搜索、申请或发布是否可用。

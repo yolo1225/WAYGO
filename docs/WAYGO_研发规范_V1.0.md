@@ -169,7 +169,9 @@ com.waygo.trip
 
 ### 运行时机和命令
 
-修改 Java 格式或调整包依赖后，在仓库根目录运行 `mvn -pl backend test`，会执行格式、Java 命名与硬编码检查，以及架构测试。单独验证命名和硬编码可运行 `mvn -pl backend "-Dtest=JavaConventionTest" test`，违规报告包含文件和行号。修改数据库迁移或推送后端改动前，启动 Docker，在根目录运行 `.\verify.ps1`。修改前端后，在 `frontend` 目录依次运行 `npm run lint` 和 `npm run build`。
+修改 Java 格式或调整包依赖后，在仓库根目录运行 `.\check.ps1 backend`。该入口调用默认 Engineering 模式，只执行格式、编译、架构、Java 命名与硬编码规范检查，不需要 Docker。push 和 CI 使用相同的 engineering-checks profile。
+
+业务单元测试、数据库集成测试和端到端验收由用户本地按需执行。后端入口为 `.\verify.ps1 -Mode Unit`、`-Mode Integration` 或 `-Mode Full`，集成和完整模式需要 Docker。原生 `mvn verify` 仍执行完整测试。修改数据库迁移时维护迁移测试，执行结果单独记录。覆盖与资产维护见 [测试策略与覆盖矩阵](WAYGO_测试策略与覆盖矩阵.md)。修改前端后使用 `.\check.ps1 frontend`。
 
 ### 当前测试分别验证什么
 

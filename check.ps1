@@ -21,7 +21,7 @@ try {
         Invoke-WaygoCheck 'frontend build' { npm run build --prefix frontend }
     }
     if ($Scope -in 'all','backend') {
-        Invoke-WaygoCheck 'backend verify' { & ./verify.ps1 }
+        Invoke-WaygoCheck 'backend engineering checks' { & ./verify.ps1 -Mode Engineering }
     }
 } finally {
     Pop-Location

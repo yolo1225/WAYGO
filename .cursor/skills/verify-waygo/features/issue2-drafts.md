@@ -14,10 +14,9 @@
 
 ## Driving it with Playwright
 
-运行 `& ./.cursor/skills/verify-waygo/run.ps1 issue2`。设置 `WAYGO_ISSUE2_EMAIL`、`WAYGO_ISSUE2_PASSWORD` 和 `WAYGO_ISSUE2_VIEWER_EMAIL`、`WAYGO_ISSUE2_VIEWER_PASSWORD` 为两个已填写昵称的隔离测试账号。测试从真实登录页进入发布表单并保存草稿，再验证草稿读回、发布失败保留、版本更新、发布成功移除及另一账号不可读。脚本会在 `target/waygo-verification/<GUID>/` 保留截图和交互轨迹。
+按 [公共 Launch](../SKILL.md) 准备隔离栈及 Issue #2 两个专用账号，运行 `& ./.cursor/skills/verify-waygo/run.ps1 issue2`。测试从真实登录页进入发布表单并保存草稿，再验证草稿读回、发布失败保留、版本更新、发布成功移除及另一账号不可读。证据和清理遵循公共说明。
 
 ## Gotchas
 
 - API 和账号准入使用真实本地 Spring Boot 与隔离 MySQL。不能用前端请求拦截代替持久化断言。
 - 草稿只按会话用户读写，不进入公开大厅或本人日程冲突检查。
-- 使用 `./dev.ps1 backend-issue1` 可启动隔离后端和测试库。

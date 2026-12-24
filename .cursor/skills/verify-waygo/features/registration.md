@@ -10,7 +10,7 @@
 
 ## Driving it with Playwright
 
-完整浏览器验证运行 `& ./.cursor/skills/verify-waygo/run.ps1 issue1`。场景检查邮箱格式校验、实际注册 API、直接登录、昵称补全和分享目标恢复。需要先执行 `./dev.ps1 backend-issue1`。
+完整浏览器验证运行 `& ./.cursor/skills/verify-waygo/run.ps1 issue1`。场景检查邮箱格式校验、实际注册 API、直接登录、昵称补全和分享目标恢复。环境准备见 [公共 Launch](../SKILL.md)。
 
 ## Gotchas
 

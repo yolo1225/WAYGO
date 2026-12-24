@@ -10,8 +10,8 @@
 
 ## Driving it with Playwright
 
-登录占位反馈验证运行 `& ./.cursor/skills/verify-waygo/run.ps1 'login feedback'`。真实登录、资料补全和返回分享目标运行 `& ./.cursor/skills/verify-waygo/run.ps1 issue1`，需要专用 MySQL。完整 Issue #1 中的密码重设用例还使用 Mailpit。
+登录错误反馈验证运行 `& ./.cursor/skills/verify-waygo/run.ps1 'login feedback'`。真实登录、资料补全和返回分享目标运行 `& ./.cursor/skills/verify-waygo/run.ps1 issue1`，需要专用 MySQL。当前不接 SMTP，邮件重设用例显式延期，登录及退出验收独立执行。
 
 ## Gotchas
 
-`issue1` 的注册、验证、登录和分享恢复场景包含当前登录主流程的真实 API 检查。
+`issue1` 的注册、登录和分享恢复场景包含真实 API 检查，邮箱验证不是准入前提。

@@ -18,8 +18,6 @@ function Initialize-LocalSettings {
         "WAYGO_TOKEN_ENCRYPTION_KEY=$([Convert]::ToBase64String($tokenKeyBytes))" | Add-Content .env -Encoding ascii
     }
     foreach ($setting in @{
-        WAYGO_MAIL_HOST = '127.0.0.1'
-        WAYGO_MAIL_PORT = '1026'
         WAYGO_PUBLIC_URL = 'http://localhost:5173'
         WAYGO_COOKIE_SECURE = 'false'
     }.GetEnumerator()) {
@@ -37,9 +35,7 @@ if ($Action -eq 'stop') {
 Initialize-LocalSettings
 if ($Action -eq 'start-issue1') {
     $env:WAYGO_DB_PORT = '3307'
-    $env:WAYGO_ISSUE1_SMTP_PORT = '1026'
-    $env:WAYGO_ISSUE1_MAIL_PORT = '8026'
-    docker compose -p waygo-issue1 --profile issue1 up -d --wait mysql mailpit
+    docker compose -p waygo-issue1 up -d --wait mysql
     exit $LASTEXITCODE
 }
 
@@ -49,14 +45,12 @@ if ($Action -eq 'backend-issue1') {
     $localSettings = Get-Content -Raw .env | ConvertFrom-StringData
     $env:WAYGO_TOKEN_ENCRYPTION_KEY = $localSettings.WAYGO_TOKEN_ENCRYPTION_KEY
     $env:WAYGO_DB_PORT = '3307'
-    $env:WAYGO_ISSUE1_SMTP_PORT = '1026'
-    $env:WAYGO_ISSUE1_MAIL_PORT = '8026'
     $config = docker compose -p waygo-issue1 --profile issue1 config --format json | ConvertFrom-Json
     $mysql = $config.services.mysql
-    $env:WAYGO_MAIL_HOST = '127.0.0.1'
-    $env:WAYGO_MAIL_PORT = '1026'
     $env:WAYGO_PUBLIC_URL = 'http://localhost:5173'
     $env:WAYGO_COOKIE_SECURE = 'false'
+    # 当前阶段不接 SMTP，邮件服务不作为本地就绪条件。
+    $env:MANAGEMENT_HEALTH_MAIL_ENABLED = 'false'
     $env:WAYGO_DB_PASSWORD = $mysql.environment.MYSQL_PASSWORD
     $env:WAYGO_DB_USERNAME = $mysql.environment.MYSQL_USER
     $env:WAYGO_DB_URL = "jdbc:mysql://127.0.0.1:3307/$($mysql.environment.MYSQL_DATABASE)?serverTimezone=UTC"
@@ -64,11 +58,12 @@ if ($Action -eq 'backend-issue1') {
     exit $LASTEXITCODE
 }
 
-docker compose --profile issue1 up -d --wait mysql mailpit
+docker compose up -d --wait mysql
 if ($LASTEXITCODE) { exit $LASTEXITCODE }
 if ($Action -eq 'backend') {
+    $env:MANAGEMENT_HEALTH_MAIL_ENABLED = 'false'
     $localSettings = Get-Content -Raw .env | ConvertFrom-StringData
-    foreach ($name in @('WAYGO_TOKEN_ENCRYPTION_KEY','WAYGO_MAIL_HOST','WAYGO_MAIL_PORT','WAYGO_PUBLIC_URL','WAYGO_COOKIE_SECURE')) {
+    foreach ($name in @('WAYGO_TOKEN_ENCRYPTION_KEY','WAYGO_PUBLIC_URL','WAYGO_COOKIE_SECURE')) {
         Set-Item -Path "Env:$name" -Value $localSettings[$name]
     }
     $config = docker compose config --format json | ConvertFrom-Json
