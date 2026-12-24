@@ -816,7 +816,7 @@ kind 为 DIRECT/GROUP，按本人最后可见活动倒序；群摘要另含 trip
 {"items":[{"notificationId":"501","kind":"APPLICATION_ACCEPTED","tripId":"101","applicationId":"201","reportId":null,"createdAt":"2027-01-07T03:00:00Z","readAt":null}],"nextCursor":null,"unreadCount":1}
 ```
 
-按 ID 倒序；unreadCount 为本人未读总数。kind 可取 APPLICATION_NEW/ACCEPTED/REJECTED/WITHDRAWN（均带 APPLICATION_ 前缀）、MEMBER_JOINED、MEMBER_LEFT、TRIP_UPDATED、TRIP_CANCELLED、REPORT_UPDATED。举报通知关联 reportId，tripId 可空；必要行程通知在拉黑后仍可送达。
+按 ID 倒序；unreadCount 为本人未读总数。kind 可取 APPLICATION_NEW/ACCEPTED/REJECTED/WITHDRAWN（均带 APPLICATION_ 前缀）、MEMBER_JOINED、MEMBER_LEFT、TRIP_UPDATED、TRIP_CANCELLED、TRIP_EXPIRED、REPORT_UPDATED。举报通知关联 reportId，tripId 可空；必要行程通知在拉黑后仍可送达。
 
 ### `PUT /notifications/{id}/read`
 

@@ -36,6 +36,9 @@ waygo:
   token-encryption-key: ${WAYGO_TOKEN_ENCRYPTION_KEY:}
   avatar-directory: ${WAYGO_AVATAR_DIRECTORY:.data/avatars}
   reset-request-limit: ${WAYGO_RESET_REQUEST_LIMIT:5}
+  trip:
+    expiry:
+      fixed-delay: ${WAYGO_TRIP_EXPIRY_FIXED_DELAY:30000}
 
 management:
   endpoints:

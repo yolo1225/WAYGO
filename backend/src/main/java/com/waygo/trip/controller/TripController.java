@@ -1,9 +1,11 @@
 package com.waygo.trip.controller;
 
+import com.waygo.platform.security.SecurityContext;
 import com.waygo.trip.dto.request.CreateApplicationRequest;
 import com.waygo.trip.dto.response.ApplicationListResponse;
 import com.waygo.trip.dto.response.ApplicationResponse;
 import com.waygo.trip.dto.response.MyTripsResponse;
+import com.waygo.trip.dto.response.ParticipationLeaveResponse;
 import com.waygo.trip.dto.response.TripDetailResponse;
 import com.waygo.trip.dto.response.TripDraftListResponse;
 import com.waygo.trip.dto.response.TripDraftResponse;
@@ -12,6 +14,7 @@ import com.waygo.trip.dto.response.TripMutationResponse;
 import com.waygo.trip.service.ApplicationService;
 import com.waygo.trip.service.TripService;
 import jakarta.servlet.http.HttpServletRequest;
+import java.util.Map;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.DeleteMapping;
@@ -89,6 +92,28 @@ public class TripController {
     return trips.listMyTrips(request);
   }
 
+  @PatchMapping("/trips/{id}")
+  public TripMutationResponse updateTrip(
+      @PathVariable String id, @RequestBody JsonNode request, HttpServletRequest httpRequest) {
+    return trips.updateTrip(id, request, httpRequest);
+  }
+
+  @PostMapping("/trips/{id}/pause")
+  public TripMutationResponse pauseTrip(@PathVariable String id, HttpServletRequest request) {
+    return trips.pauseTrip(id, request);
+  }
+
+  @PostMapping("/trips/{id}/resume")
+  public TripMutationResponse resumeTrip(@PathVariable String id, HttpServletRequest request) {
+    return trips.resumeTrip(id, request);
+  }
+
+  @PostMapping("/trips/{id}/cancel")
+  public TripMutationResponse cancelTrip(
+      @PathVariable String id, @RequestBody JsonNode body, HttpServletRequest request) {
+    return trips.cancelTrip(id, body, request);
+  }
+
   @PostMapping("/trips/{id}/applications")
   public ResponseEntity<ApplicationResponse> apply(
       @PathVariable String id,
@@ -121,5 +146,16 @@ public class TripController {
   @PostMapping("/applications/{id}/withdraw")
   public ApplicationResponse withdraw(@PathVariable String id, HttpServletRequest request) {
     return applications.withdraw(id, request);
+  }
+
+  @PostMapping("/participations/{id}/leave")
+  public ParticipationLeaveResponse leave(
+      @PathVariable String id, @RequestBody JsonNode body, HttpServletRequest request) {
+    return applications.leave(id, body != null && body.path("confirmed").asBoolean(false), request);
+  }
+
+  @GetMapping("/notifications")
+  public Map<String, Object> notifications() {
+    return Map.of("items", trips.notifications(SecurityContext.userId()));
   }
 }

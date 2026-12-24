@@ -11,4 +11,9 @@ public record MyTripResponse(
     String departureEnd,
     String endReason,
     boolean canLeave,
-    String groupConversationId) {}
+    String groupConversationId,
+    String version,
+    boolean paused,
+    int capacity,
+    int confirmedCount,
+    int remainingSeats) {}

@@ -16,3 +16,5 @@ Issue #2 的地图分为 [行程草稿](issue2-drafts.md)、[行程发布](issue
 运行 `run.ps1 design`，使用接口测试数据检查 320、390、768、1440px 布局、页面入口与失败输入保留。测试数据仅存在于 Playwright 请求拦截层，通过测试不代表业务后端已实现或完成联调。
 
 [Issue #3 同行申请与审核](issue3.md) 覆盖申请历史、冲突撤回与最后一席并发。
+
+[Issue #4 行程生命周期与成员管理](issue4.md) 覆盖发布者暂停/恢复、编辑、取消、成员退出及过期验收。运行 `run.ps1 issue4` 执行真实 API 与「我的行程」界面场景。后端 Service 单测和 Testcontainers 过期/事务测试需随 Issue #4 生产服务实现补齐。

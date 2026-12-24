@@ -79,3 +79,13 @@ Invoke-RestMethod "$env:WAYGO_ISSUE3_API/actuator/health/readiness"
 就绪检查应为 UP。脚本通过真实注册、登录、补昵称创建四个随机账号，先验证新用户申请列表可读，再发布未来行程。缺少 GET /api/v1/me/applications 等接口时必须失败。两组并发分别验证相交时段仅一次获批和最后一席仅一人占位。成功要求两项测试均通过。按控制台输出目录复核 trace.zip、apply.png、history.png 和报告附件 results.json。跟踪包含本地会话数据，不上传。
 
 结束或失败均由 Playwright 释放浏览器、请求上下文和 Vite。仅当本轮创建专用栈时，在 A 按 Ctrl+C，再执行 `docker compose -p waygo-issue1 --profile issue1 down`。默认保留测试库，随机账号隔离重跑。仅在确认卷也是本轮新建且可丢弃时给 down 加 `--volumes`。保留 target/waygo-verification 下的证据。
+
+### Issue #4 行程生命周期与成员管理
+
+阅读 [Issue #4 功能地图](features/issue4.md)。先按上面的 Issue #3 本地栈流程启动隔离 API，将 `WAYGO_ISSUE4_API` 设为 `http://localhost:8080`，确认 `/actuator/health/readiness` 为 UP，再运行：
+
+```powershell
+& ./.cursor/skills/verify-waygo/run.ps1 issue4
+```
+
+该入口运行真实 API 生命周期场景和「我的行程」页面操作，随机创建账号与行程。它验证暂停/恢复、存量申请处理、关键条件编辑保护、成员退出和名额变化、取消历史与通知。当前工作树尚未实现 Issue #4 lifecycle endpoints/UI 操作，因此功能落地前预期会失败。后端业务单测和 Testcontainers 数据库副作用/过期集成测试须随生产服务实现补齐，详见功能地图。按 Issue #3 的规则只清理本轮启动的进程和 Compose 实例，保留证据。

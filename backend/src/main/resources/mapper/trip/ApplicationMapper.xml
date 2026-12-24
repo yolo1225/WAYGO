@@ -8,7 +8,7 @@
       (SELECT COUNT(*) FROM current_participation cp JOIN trip_participation p ON p.id=cp.participation_id WHERE cp.trip_id=t.id AND p.kind=2) AS confirmed
     FROM trip t WHERE t.id=#{tripId} FOR UPDATE
   </select>
-  <update id="reserveSeat">UPDATE trip SET confirmed_count=confirmed_count+1 WHERE id=#{tripId} AND confirmed_count &lt; CASE WHEN travel_mode=2 THEN LEAST(desired_companions,COALESCE(passenger_seats,desired_companions)) ELSE desired_companions END</update>
+  <update id="reserveSeat">UPDATE trip SET confirmed_count=confirmed_count+1 WHERE id=#{tripId} AND status=1 AND confirmed_count &lt; CASE WHEN travel_mode=2 THEN LEAST(desired_companions,COALESCE(passenger_seats,desired_companions)) ELSE desired_companions END</update>
   <select id="tripSnapshot" resultType="map">
     SELECT t.id,t.owner_id,t.status,t.paused,t.departure_start,t.departure_end,t.desired_companions,t.passenger_seats,t.travel_mode,
       CASE WHEN t.travel_mode=2 THEN LEAST(t.desired_companions,COALESCE(t.passenger_seats,t.desired_companions)) ELSE t.desired_companions END AS capacity,
@@ -100,4 +100,17 @@
   <insert id="pointParticipation">INSERT INTO current_participation(trip_id,user_id,participation_id) VALUES(#{tripId},#{userId},#{participationId})</insert>
   <insert id="createGroupIfNeeded">INSERT INTO conversation(kind,trip_id,created_at) SELECT 2,#{tripId},UTC_TIMESTAMP(3) WHERE (SELECT COUNT(*) FROM current_participation WHERE trip_id=#{tripId})&gt;=3 ON DUPLICATE KEY UPDATE id=id</insert>
   <insert id="addCurrentGroupMembers">INSERT IGNORE INTO group_membership(participation_id,trip_id,user_id,conversation_id,first_visible_seq) SELECT cp.participation_id,cp.trip_id,cp.user_id,c.id,c.last_seq+1 FROM current_participation cp JOIN conversation c ON c.trip_id=cp.trip_id AND c.kind=2 WHERE cp.trip_id=#{tripId}</insert>
+  <select id="participation" resultType="map">
+    SELECT p.id,p.trip_id AS tripId,p.user_id AS userId,p.kind,p.ended_at AS endedAt,
+      t.owner_id AS ownerId,t.status,t.departure_end AS departureEnd
+    FROM trip_participation p JOIN trip t ON t.id=p.trip_id
+    WHERE p.id=#{participationId} FOR UPDATE
+  </select>
+  <update id="endParticipation">UPDATE trip_participation SET ended_at=UTC_TIMESTAMP(3),end_reason=#{reason} WHERE id=#{participationId} AND ended_at IS NULL</update>
+  <update id="releaseSeat">UPDATE trip SET confirmed_count=GREATEST(0, confirmed_count-1) WHERE id=(SELECT trip_id FROM trip_participation WHERE id=#{participationId})</update>
+  <update id="releaseSeatByTrip">UPDATE trip SET confirmed_count=GREATEST(0, confirmed_count-1) WHERE id=#{tripId}</update>
+  <delete id="removeCurrentParticipation">DELETE FROM current_participation WHERE participation_id=#{participationId}</delete>
+  <update id="revokeGroupMembership">UPDATE group_membership SET revoked_at=UTC_TIMESTAMP(3) WHERE participation_id=#{participationId} AND revoked_at IS NULL</update>
+  <insert id="createLifecycleEvent">INSERT INTO outbox_event(event_type,aggregate_id,status,next_attempt_at,created_at) VALUES(#{type},#{aggregateId},1,UTC_TIMESTAMP(3),UTC_TIMESTAMP(3))</insert>
+  <insert id="createLifecycleNotification">INSERT INTO notification(recipient_id,event_id,kind,trip_id,created_at) VALUES(#{recipientId},#{eventId},#{kind},#{tripId},UTC_TIMESTAMP(3))</insert>
 </mapper>

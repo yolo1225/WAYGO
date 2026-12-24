@@ -8,6 +8,7 @@ import com.waygo.trip.dto.response.ApplicationApplicant;
 import com.waygo.trip.dto.response.ApplicationListResponse;
 import com.waygo.trip.dto.response.ApplicationResponse;
 import com.waygo.trip.dto.response.ApplicationTripSummary;
+import com.waygo.trip.dto.response.ParticipationLeaveResponse;
 import com.waygo.trip.mapper.ApplicationMapper;
 import com.waygo.trip.service.ApplicationService;
 import jakarta.servlet.http.HttpServletRequest;
@@ -37,6 +38,7 @@ public class ApplicationServiceImpl implements ApplicationService {
   private static final int STATUS_REJECTED = 3;
   private static final int STATUS_WITHDRAWN = 4;
   private static final int STATUS_TERMINATED = 5;
+  private static final int PARTICIPATION_MEMBER_KIND = 2;
   private static final int REASON_USER_WITHDRAWAL = 1;
   private static final int REASON_TIME_CONFLICT = 2;
   private static final int REASON_BLOCKED = 3;
@@ -47,10 +49,22 @@ public class ApplicationServiceImpl implements ApplicationService {
   private static final int MAX_PRINTABLE_ASCII = 126;
   private final ApplicationMapper mapper;
   private final ObjectMapper json;
+  private com.waygo.chat.service.TripChatLifecycleService chat;
+  private com.waygo.contact.service.TripContactLifecycleService contacts;
 
   public ApplicationServiceImpl(ApplicationMapper mapper, ObjectMapper json) {
     this.mapper = mapper;
     this.json = json;
+  }
+
+  @org.springframework.beans.factory.annotation.Autowired
+  public void setChat(com.waygo.chat.service.TripChatLifecycleService chat) {
+    this.chat = chat;
+  }
+
+  @org.springframework.beans.factory.annotation.Autowired
+  public void setContacts(com.waygo.contact.service.TripContactLifecycleService contacts) {
+    this.contacts = contacts;
   }
 
   @Transactional
@@ -135,6 +149,64 @@ public class ApplicationServiceImpl implements ApplicationService {
     return resolve(value, request, "withdraw", false);
   }
 
+  @Transactional
+  @Override
+  public ParticipationLeaveResponse leave(
+      String value, boolean confirmed, HttpServletRequest request) {
+    if (!confirmed) throw bad("confirmed", "请确认退出行程");
+    long actor = SecurityContext.userId();
+    long participationId = id(value);
+    byte[] route = bytes("POST /participations/" + participationId + "/leave");
+    byte[] key = idempotencyKey(request);
+    byte[] digest = sha256(participationId + "\n" + confirmed);
+    Map<String, Object> replay = claim(actor, route, key, digest);
+    if (replay != null)
+      return new ParticipationLeaveResponse(
+          str(replay, "participationId"), str(replay, "tripId"), str(replay, "endReason"));
+    Map<String, Object> row = one(mapper.participation(participationId));
+    long userId = number(row, "userId");
+    long tripId = number(row, "tripId");
+    long ownerId = number(row, "ownerId");
+    if (actor != userId || number(row, "kind") != PARTICIPATION_MEMBER_KIND) throw forbidden();
+    lockSchedules(actor, ownerId);
+    row = one(mapper.participation(participationId));
+    if (row.get("endedAt") != null) throw state("参与状态已变化");
+    if (number(row, "departureEnd") <= System.currentTimeMillis())
+      throw conflict("TRIP_EXPIRED", "行程已结束");
+    if (mapper.endParticipation(participationId, 1) != 1) throw state("参与状态已变化");
+    mapper.releaseSeatByTrip(tripId);
+    mapper.removeCurrentParticipation(participationId);
+    if (chat != null) chat.revokeParticipation(participationId);
+    if (contacts != null) contacts.invalidateParticipation(participationId);
+    mapper.createLifecycleEvent("MEMBER_LEFT", participationId);
+    long eventId = mapper.lastInsertedId();
+    mapper.createLifecycleNotification(ownerId, tripId, eventId, "MEMBER_LEFT");
+    mapper.createLifecycleNotification(userId, tripId, eventId, "MEMBER_LEFT");
+    ParticipationLeaveResponse result =
+        new ParticipationLeaveResponse(
+            Long.toString(participationId), Long.toString(tripId), "LEFT");
+    completeLeave(actor, route, key, result);
+    return result;
+  }
+
+  private void completeLeave(
+      long userId, byte[] route, byte[] key, ParticipationLeaveResponse result) {
+    try {
+      mapper.completeIdempotency(
+          userId,
+          route,
+          key,
+          HTTP_OK,
+          json.writeValueAsString(
+              Map.of(
+                  "participationId", result.participationId(),
+                  "tripId", result.tripId(),
+                  "endReason", result.endReason())));
+    } catch (Exception exception) {
+      throw state("无法保存幂等结果");
+    }
+  }
+
   private ApplicationResponse resolve(
       String value, HttpServletRequest request, String action, boolean accept) {
     long actor = SecurityContext.userId();
@@ -158,6 +230,8 @@ public class ApplicationServiceImpl implements ApplicationService {
       if (number(trip, "status") != 1
           || number(trip, "departure_end") <= System.currentTimeMillis())
         throw conflict("TRIP_EXPIRED", "行程已结束");
+      if (number(trip, "confirmed") >= number(trip, "capacity"))
+        throw conflict("TRIP_FULL", "当前行程已满员");
       if (mapper.reserveSeat(tripId) != 1) throw conflict("TRIP_FULL", "当前行程已满员");
       List<Map<String, Object>> conflicts = mapper.conflicts(applicant, tripId);
       long start = number(trip, "departure_start");

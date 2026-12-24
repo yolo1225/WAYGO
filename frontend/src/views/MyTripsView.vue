@@ -6,7 +6,7 @@ import { apiError, useCollection } from '../composables/useCollection'
 import { dateLabel, timeLabel } from '../api/types'
 import FeedbackState from '../components/FeedbackState.vue'
 import ConfirmDialog from '../components/ConfirmDialog.vue'
-interface Item { tripId: string; participationId?: string; role?: string; status?: string; originText?: string; destinationText?: string; departureStart?: string; endReason?: string; canLeave?: boolean; groupConversationId?: string; draftId?: string; fields?: { origin?: {text:string}; destination?: {text:string} } }
+interface Item { tripId: string; participationId?: string; role?: string; status?: string; originText?: string; destinationText?: string; departureStart?: string; endReason?: string; canLeave?: boolean; groupConversationId?: string; draftId?: string; version?: string; paused?: boolean; remainingSeats?: number; fields?: { origin?: {text:string}; destination?: {text:string} } }
 interface Application { applicationId:string; userId:string; note?:string; applicant?:{nickname?:string} }
 const route = useRoute()
 const router = useRouter()
@@ -124,7 +124,7 @@ async function execute() {
           class="surface"
         >
           <div class="card-top">
-            <b>{{ item.draftId?'未发布草稿':item.role==='OWNER'?'我发布的':'同行安排' }}</b><span class="badge">{{ item.draftId?'草稿':item.status==='ACTIVE'?'进行中':item.status==='CANCELLED'?'已取消':'已结束' }}</span>
+            <b>{{ item.draftId?'未发布草稿':item.role==='OWNER'?'我发布的':'同行安排' }}</b><span class="badge">{{ item.draftId?'草稿':item.paused?'已暂停':item.status==='ACTIVE'?'招募中':item.status==='CANCELLED'?'已取消':'已结束' }}</span>
           </div><div class="application-route">
             <b>{{ item.originText || item.fields?.origin?.text || '待填写出发地' }} → {{ item.destinationText || item.fields?.destination?.text || '待填写目的地' }}</b><small v-if="!item.draftId">{{ dateLabel(item.departureStart) }} · {{ timeLabel(item.departureStart) }}</small>
           </div><p
@@ -164,6 +164,18 @@ async function execute() {
               >
                 进入群聊
               </RouterLink><button
+                v-if="item.role==='OWNER' && tab==='owner' && item.status==='ACTIVE'"
+                class="button outline"
+                @click="confirm(`/trips/${item.tripId}/${item.paused ? 'resume' : 'pause'}`, item.paused ? '恢复招募？' : '暂停招募？')"
+              >
+                {{ item.paused ? '恢复招募' : '暂停招募' }}
+              </button><RouterLink v-if="item.role==='OWNER' && tab==='owner' && item.status==='ACTIVE' && !item.paused" class="button outline" :to="`/trips/${item.tripId}/edit`">编辑</RouterLink><button
+                v-if="item.role==='OWNER' && tab==='owner' && item.status==='ACTIVE'"
+                class="button danger"
+                @click="confirm(`/trips/${item.tripId}/cancel`,'确认取消行程？',{confirmed:true})"
+              >
+                取消行程
+              </button><button
                 v-if="item.canLeave"
                 class="button outline"
                 @click="confirm(`/participations/${item.participationId}/leave`,'确认退出行程？',{confirmed:true})"

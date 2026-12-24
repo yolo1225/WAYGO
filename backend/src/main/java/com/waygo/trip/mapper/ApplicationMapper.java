@@ -109,4 +109,24 @@ public interface ApplicationMapper {
   void createGroupIfNeeded(@Param("tripId") long tripId);
 
   void addCurrentGroupMembers(@Param("tripId") long tripId);
+
+  List<Map<String, Object>> participation(@Param("participationId") long participationId);
+
+  int endParticipation(@Param("participationId") long participationId, @Param("reason") int reason);
+
+  int releaseSeat(@Param("participationId") long participationId);
+
+  int releaseSeatByTrip(@Param("tripId") long tripId);
+
+  int removeCurrentParticipation(@Param("participationId") long participationId);
+
+  int revokeGroupMembership(@Param("participationId") long participationId);
+
+  long createLifecycleEvent(@Param("type") String type, @Param("aggregateId") long aggregateId);
+
+  void createLifecycleNotification(
+      @Param("recipientId") long recipientId,
+      @Param("tripId") long tripId,
+      @Param("eventId") long eventId,
+      @Param("kind") String kind);
 }

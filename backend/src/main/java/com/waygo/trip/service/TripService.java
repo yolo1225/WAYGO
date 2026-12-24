@@ -7,9 +7,13 @@ import com.waygo.trip.dto.response.TripDraftResponse;
 import com.waygo.trip.dto.response.TripListResponse;
 import com.waygo.trip.dto.response.TripMutationResponse;
 import jakarta.servlet.http.HttpServletRequest;
+import java.util.List;
+import java.util.Map;
 import tools.jackson.databind.JsonNode;
 
 public interface TripService {
+  List<Map<String, Object>> notifications(long userId);
+
   TripDraftResponse createDraft(JsonNode fields);
 
   TripDraftListResponse listDrafts(HttpServletRequest request);
@@ -29,4 +33,12 @@ public interface TripService {
   TripDetailResponse getTrip(String id);
 
   MyTripsResponse listMyTrips(HttpServletRequest request);
+
+  TripMutationResponse updateTrip(String id, JsonNode request, HttpServletRequest httpRequest);
+
+  TripMutationResponse pauseTrip(String id, HttpServletRequest httpRequest);
+
+  TripMutationResponse resumeTrip(String id, HttpServletRequest httpRequest);
+
+  TripMutationResponse cancelTrip(String id, JsonNode request, HttpServletRequest httpRequest);
 }

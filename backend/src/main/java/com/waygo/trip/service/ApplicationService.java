@@ -3,6 +3,7 @@ package com.waygo.trip.service;
 import com.waygo.trip.dto.request.CreateApplicationRequest;
 import com.waygo.trip.dto.response.ApplicationListResponse;
 import com.waygo.trip.dto.response.ApplicationResponse;
+import com.waygo.trip.dto.response.ParticipationLeaveResponse;
 import jakarta.servlet.http.HttpServletRequest;
 
 public interface ApplicationService {
@@ -18,4 +19,7 @@ public interface ApplicationService {
   ApplicationResponse reject(String applicationId, HttpServletRequest request);
 
   ApplicationResponse withdraw(String applicationId, HttpServletRequest request);
+
+  ParticipationLeaveResponse leave(
+      String participationId, boolean confirmed, HttpServletRequest request);
 }

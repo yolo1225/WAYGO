@@ -78,4 +78,46 @@ public interface TripMapper {
       @Param("digest") byte[] digest,
       @Param("status") int status,
       @Param("summary") String summary);
+
+  List<Map<String, Object>> findTripForUpdate(@Param("tripId") long tripId);
+
+  int updatePaused(
+      @Param("tripId") long tripId,
+      @Param("paused") boolean paused,
+      @Param("version") long version);
+
+  int cancelTrip(@Param("tripId") long tripId, @Param("version") long version);
+
+  int updateTripFields(
+      @Param("tripId") long tripId,
+      @Param("version") long version,
+      @Param("fields") Map<String, Object> fields);
+
+  List<Map<String, Object>> currentMembers(@Param("tripId") long tripId);
+
+  List<Map<String, Object>> pendingApplications(@Param("tripId") long tripId);
+
+  int terminateApplication(@Param("applicationId") long applicationId, @Param("reason") int reason);
+
+  int removeCurrentApplication(@Param("applicationId") long applicationId);
+
+  int endTripParticipations(@Param("tripId") long tripId, @Param("reason") int reason);
+
+  int removeTripCurrentParticipations(@Param("tripId") long tripId);
+
+  long createLifecycleEvent(@Param("type") String type, @Param("aggregateId") long aggregateId);
+
+  void createLifecycleNotification(
+      @Param("recipientId") long recipientId,
+      @Param("tripId") long tripId,
+      @Param("eventId") long eventId,
+      @Param("kind") String kind);
+
+  List<Map<String, Object>> listNotifications(@Param("userId") long userId);
+
+  List<Long> findDueTripIds(@Param("now") java.sql.Timestamp now, @Param("limit") int limit);
+
+  int expireTrip(@Param("tripId") long tripId, @Param("now") java.sql.Timestamp now);
+
+  int invalidateContacts(@Param("tripId") long tripId, @Param("reason") int reason);
 }

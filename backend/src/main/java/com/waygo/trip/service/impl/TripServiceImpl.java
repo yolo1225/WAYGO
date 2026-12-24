@@ -1,5 +1,7 @@
 package com.waygo.trip.service.impl;
 
+import com.waygo.contact.service.TripContactLifecycleService;
+import com.waygo.events.service.NotificationEventService;
 import com.waygo.identity.dto.response.PublicProfileResponse;
 import com.waygo.identity.service.AuthService;
 import com.waygo.platform.exception.ApiError;
@@ -32,6 +34,7 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 import tools.jackson.core.JacksonException;
@@ -41,6 +44,14 @@ import tools.jackson.databind.node.ObjectNode;
 
 @Service
 public class TripServiceImpl implements TripService {
+  @Override
+  public List<Map<String, Object>> notifications(long userId) {
+    return mapper.listNotifications(userId);
+  }
+
+  private static final int REASON_CANCELLED = 2;
+  private static final int REASON_CONTACT_INVALID = 3;
+  private static final int REASON_APPLICATION_CANCELLED = 4;
   private static final ZoneId PILOT_ZONE = ZoneId.of("Asia/Shanghai");
   private static final int TIME_EXACT = 1;
   private static final int TIME_WINDOW = 2;
@@ -70,11 +81,25 @@ public class TripServiceImpl implements TripService {
   private final TripMapper mapper;
   private final AuthService auth;
   private final ObjectMapper json;
+  private final NotificationEventService events;
+  private final TripContactLifecycleService contacts;
 
   public TripServiceImpl(TripMapper mapper, AuthService auth, ObjectMapper json) {
+    this(mapper, auth, json, new TripLifecycleAdapters(mapper), new TripLifecycleAdapters(mapper));
+  }
+
+  @Autowired
+  public TripServiceImpl(
+      TripMapper mapper,
+      AuthService auth,
+      ObjectMapper json,
+      NotificationEventService events,
+      TripContactLifecycleService contacts) {
     this.mapper = mapper;
     this.auth = auth;
     this.json = json;
+    this.events = events;
+    this.contacts = contacts;
   }
 
   @Transactional
@@ -293,10 +318,207 @@ public class TripServiceImpl implements TripService {
                         instant(row.get("departureEnd")),
                         (String) row.get("endReason"),
                         bool(row.get("canLeave")),
-                        (String) row.get("groupConversationId")))
+                        (String) row.get("groupConversationId"),
+                        (String) row.get("version"),
+                        bool(row.get("paused")),
+                        number(row, "capacity"),
+                        number(row, "confirmedCount"),
+                        number(row, "remainingSeats")))
             .toList();
     String nextCursor = hasMore ? encodeCursor(offset + limit, binding) : null;
     return new MyTripsResponse(items, nextCursor);
+  }
+
+  @Transactional
+  @Override
+  public TripMutationResponse pauseTrip(String id, HttpServletRequest httpRequest) {
+    long tripId = parseId(id);
+    return publish(
+        json.createObjectNode(),
+        "POST /trips/" + tripId + "/pause",
+        httpRequest,
+        () -> setPaused(id, true));
+  }
+
+  @Transactional
+  @Override
+  public TripMutationResponse resumeTrip(String id, HttpServletRequest httpRequest) {
+    long tripId = parseId(id);
+    return publish(
+        json.createObjectNode(),
+        "POST /trips/" + tripId + "/resume",
+        httpRequest,
+        () -> setPaused(id, false));
+  }
+
+  private TripMutationResponse setPaused(String id, boolean paused) {
+    long userId = requireUser();
+    long tripId = parseId(id);
+    mapper.lockSchedule(userId);
+    Map<String, Object> row = one(mapper.findTripForUpdate(tripId));
+    if (number(row, "ownerId") != userId)
+      throw new ApiError(ApiStatus.FORBIDDEN, "FORBIDDEN", "无权操作该行程");
+    ensureActive(row);
+    long version = number(row, "version");
+    if (mapper.updatePaused(tripId, paused, version) != 1) throw stateChanged("行程状态已变化，请刷新后重试");
+    return mutation(tripId, version + 1, paused, row);
+  }
+
+  @Transactional
+  @Override
+  public TripMutationResponse cancelTrip(
+      String id, JsonNode request, HttpServletRequest httpRequest) {
+    long tripId = parseId(id);
+    JsonNode body = request == null ? json.createObjectNode() : request;
+    return publish(
+        body, "POST /trips/" + tripId + "/cancel", httpRequest, () -> cancelTripInternal(id, body));
+  }
+
+  private TripMutationResponse cancelTripInternal(String id, JsonNode request) {
+    if (request == null || !request.path("confirmed").asBoolean(false))
+      throw validation("confirmed", "请确认取消行程");
+    long userId = requireUser();
+    long tripId = parseId(id);
+    mapper.lockSchedule(userId);
+    Map<String, Object> row = one(mapper.findTripForUpdate(tripId));
+    if (number(row, "ownerId") != userId)
+      throw new ApiError(ApiStatus.FORBIDDEN, "FORBIDDEN", "无权操作该行程");
+    ensureActive(row);
+    long version = number(row, "version");
+    List<Map<String, Object>> members = mapper.currentMembers(tripId);
+    List<Map<String, Object>> pendingRows = mapper.pendingApplications(tripId);
+    for (Map<String, Object> pending : pendingRows) {
+      long applicationId = number(pending, "id");
+      if (mapper.terminateApplication(applicationId, REASON_APPLICATION_CANCELLED) == 1)
+        mapper.removeCurrentApplication(applicationId);
+    }
+    mapper.endTripParticipations(tripId, REASON_CANCELLED);
+    mapper.removeTripCurrentParticipations(tripId);
+    contacts.invalidate(tripId, REASON_CONTACT_INVALID);
+    if (mapper.cancelTrip(tripId, version) != 1) throw stateChanged("行程状态已变化，请刷新后重试");
+    long eventId = events.createEvent("TRIP_CANCELLED", tripId);
+    events.notifyMembers(members, tripId, eventId, "TRIP_CANCELLED");
+    for (Map<String, Object> pending : pendingRows)
+      events.notifyUser(number(pending, "userId"), tripId, eventId, "TRIP_CANCELLED");
+    return new TripMutationResponse(
+        Long.toString(tripId),
+        Long.toString(version + 1),
+        "CANCELLED",
+        false,
+        number(row, "capacity"),
+        0,
+        number(row, "capacity"));
+  }
+
+  @Transactional
+  @Override
+  public TripMutationResponse updateTrip(
+      String id, JsonNode request, HttpServletRequest httpRequest) {
+    long tripId = parseId(id);
+    JsonNode body = request == null ? json.createObjectNode() : request;
+    return publish(body, "PATCH /trips/" + tripId, httpRequest, () -> updateTripInternal(id, body));
+  }
+
+  private TripMutationResponse updateTripInternal(String id, JsonNode request) {
+    long userId = requireUser();
+    long tripId = parseId(id);
+    mapper.lockSchedule(userId);
+    Map<String, Object> row = one(mapper.findTripForUpdate(tripId));
+    if (number(row, "ownerId") != userId)
+      throw new ApiError(ApiStatus.FORBIDDEN, "FORBIDDEN", "无权操作该行程");
+    ensureActive(row);
+    long version = parseVersion(request == null ? null : request.get("version"));
+    if (version != number(row, "version")) throw stateChanged("行程已更新，请刷新后重试");
+    boolean hasMembers = !mapper.currentMembers(tripId).isEmpty();
+    boolean critical =
+        request != null
+            && (request.has("origin")
+                || request.has("destination")
+                || request.has("timeMode")
+                || request.has("departureStart")
+                || request.has("departureEnd")
+                || request.has("arrivalDeadline")
+                || request.has("travelMode")
+                || request.has("desiredCompanions")
+                || request.has("passengerSeats"));
+    if (hasMembers && critical) throw stateChanged("已有确认成员，只能修改备注和费用说明");
+    JsonNode merged = lifecycleFields(row, request);
+    Map<String, Object> fields = validateTrip(merged);
+    if (!hasMembers) {
+      boolean conflict =
+          mapper
+              .findTimeConflict(
+                  userId,
+                  (Timestamp) fields.get("departureStart"),
+                  (Timestamp) fields.get("departureEnd"))
+              .stream()
+              .anyMatch(candidate -> number(candidate, "id") != tripId);
+      if (conflict) throw new ApiError(ApiStatus.CONFLICT, "TIME_CONFLICT", "该时间与本人已有行程冲突");
+    }
+    if (mapper.updateTripFields(tripId, version, fields) != 1) throw stateChanged("行程已更新，请刷新后重试");
+    long updateEvent = events.createEvent("TRIP_UPDATED", tripId);
+    events.notifyMembers(mapper.currentMembers(tripId), tripId, updateEvent, "TRIP_UPDATED");
+    for (Map<String, Object> pending : mapper.pendingApplications(tripId))
+      events.notifyUser(number(pending, "userId"), tripId, updateEvent, "TRIP_UPDATED");
+    return new TripMutationResponse(
+        Long.toString(tripId),
+        Long.toString(version + 1),
+        "ACTIVE",
+        bool(row.get("paused")),
+        number(row, "capacity"),
+        number(row, "confirmed"),
+        number(row, "capacity") - number(row, "confirmed"));
+  }
+
+  private JsonNode lifecycleFields(Map<String, Object> row, JsonNode request) {
+    ObjectNode result = json.createObjectNode();
+    result.putObject("origin").put("text", String.valueOf(row.get("originText")));
+    result.putObject("destination").put("text", String.valueOf(row.get("destinationText")));
+    result.put("timeMode", TIME_MODE_NAMES.get(number(row, "timeMode")));
+    result.put("travelMode", TRAVEL_MODE_NAMES.get(number(row, "travelMode")));
+    result.put("departureStart", instant(row.get("departureStart")));
+    result.put("departureEnd", instant(row.get("departureEnd")));
+    if (row.get("arrivalDeadline") != null)
+      result.put("arrivalDeadline", instant(row.get("arrivalDeadline")));
+    result.put("desiredCompanions", number(row, "desiredCompanions"));
+    if (row.get("passengerSeats") != null)
+      result.put("passengerSeats", number(row, "passengerSeats"));
+    if (row.get("notes") != null) result.put("notes", String.valueOf(row.get("notes")));
+    if (row.get("costNotes") != null) result.put("costNotes", String.valueOf(row.get("costNotes")));
+    if (request != null)
+      request
+          .properties()
+          .forEach(
+              e -> {
+                if (!e.getKey().equals("version")) result.set(e.getKey(), e.getValue());
+              });
+    return result;
+  }
+
+  private TripMutationResponse mutation(
+      long tripId, long version, boolean paused, Map<String, Object> row) {
+    int capacity = number(row, "capacity");
+    int confirmed = number(row, "confirmed");
+    return new TripMutationResponse(
+        Long.toString(tripId),
+        Long.toString(version),
+        "ACTIVE",
+        paused,
+        capacity,
+        confirmed,
+        Math.max(0, capacity - confirmed));
+  }
+
+  private void ensureActive(Map<String, Object> row) {
+    Object departureEnd = row.get("departureEnd");
+    long endMillis =
+        departureEnd instanceof java.util.Date date
+            ? date.getTime()
+            : LocalDateTime.parse(String.valueOf(departureEnd).replace(" ", "T"))
+                .toInstant(ZoneOffset.UTC)
+                .toEpochMilli();
+    if (number(row, "status") != 1 || endMillis <= System.currentTimeMillis())
+      throw new ApiError(ApiStatus.CONFLICT, "TRIP_EXPIRED", "行程已结束");
   }
 
   private TripMutationResponse publish(
@@ -493,6 +715,11 @@ public class TripServiceImpl implements TripService {
   private Map<String, Object> findDraft(long draftId, long userId) {
     List<Map<String, Object>> rows = mapper.findDraft(userId, draftId);
     if (rows.isEmpty()) notFound();
+    return rows.getFirst();
+  }
+
+  private static Map<String, Object> one(List<Map<String, Object>> rows) {
+    if (rows.isEmpty()) throw new ApiError(ApiStatus.NOT_FOUND, "NOT_FOUND", "资源不存在");
     return rows.getFirst();
   }
 

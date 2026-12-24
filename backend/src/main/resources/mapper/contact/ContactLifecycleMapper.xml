@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE mapper PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN" "https://mybatis.org/dtd/mybatis-3-mapper.dtd">
+<mapper namespace="com.waygo.contact.mapper.ContactLifecycleMapper">
+<update id="invalidateContacts">UPDATE contact_card cc JOIN contact_request cr ON cr.id=cc.request_id SET cc.invalidated_at=UTC_TIMESTAMP(3),cc.invalid_reason=#{reason} WHERE cr.trip_id=#{tripId} AND cc.invalidated_at IS NULL</update>
+<update id="invalidateParticipation">UPDATE contact_card cc JOIN contact_request cr ON cr.id=cc.request_id SET cc.invalidated_at=UTC_TIMESTAMP(3),cc.invalid_reason=2 WHERE (cr.requester_participation_id=#{participationId} OR cr.recipient_participation_id=#{participationId}) AND cc.invalidated_at IS NULL</update>
+</mapper>
