@@ -1,5 +1,6 @@
 package com.waygo.trip.service.impl;
 
+import com.waygo.chat.service.TripChatLifecycleService;
 import com.waygo.contact.service.TripContactLifecycleService;
 import com.waygo.events.service.NotificationEventService;
 import com.waygo.identity.dto.response.PublicProfileResponse;
@@ -83,10 +84,7 @@ public class TripServiceImpl implements TripService {
   private final ObjectMapper json;
   private final NotificationEventService events;
   private final TripContactLifecycleService contacts;
-
-  public TripServiceImpl(TripMapper mapper, AuthService auth, ObjectMapper json) {
-    this(mapper, auth, json, new TripLifecycleAdapters(mapper), new TripLifecycleAdapters(mapper));
-  }
+  private final TripChatLifecycleService chat;
 
   @Autowired
   public TripServiceImpl(
@@ -94,12 +92,14 @@ public class TripServiceImpl implements TripService {
       AuthService auth,
       ObjectMapper json,
       NotificationEventService events,
-      TripContactLifecycleService contacts) {
+      TripContactLifecycleService contacts,
+      TripChatLifecycleService chat) {
     this.mapper = mapper;
     this.auth = auth;
     this.json = json;
     this.events = events;
     this.contacts = contacts;
+    this.chat = chat;
   }
 
   @Transactional
@@ -396,6 +396,7 @@ public class TripServiceImpl implements TripService {
     mapper.removeTripCurrentParticipations(tripId);
     contacts.invalidate(tripId, REASON_CONTACT_INVALID);
     if (mapper.cancelTrip(tripId, version) != 1) throw stateChanged("行程状态已变化，请刷新后重试");
+    chat.tripEnded(tripId, false);
     long eventId = events.createEvent("TRIP_CANCELLED", tripId);
     events.notifyMembers(members, tripId, eventId, "TRIP_CANCELLED");
     for (Map<String, Object> pending : pendingRows)

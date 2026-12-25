@@ -30,6 +30,7 @@ import tools.jackson.databind.ObjectMapper;
 @Service
 public class ApplicationServiceImpl implements ApplicationService {
   private static final int PAGE_SIZE = 20;
+  private static final int STATUS_EXPIRED_TRIP = 3;
   private static final int MAX_NOTE_LENGTH = 300;
   private static final int HTTP_CREATED = 201;
   private static final int HTTP_OK = 200;
@@ -49,25 +50,24 @@ public class ApplicationServiceImpl implements ApplicationService {
   private static final int MAX_PRINTABLE_ASCII = 126;
   private final ApplicationMapper mapper;
   private final ObjectMapper json;
-  private com.waygo.chat.service.TripChatLifecycleService chat;
-  private com.waygo.contact.service.TripContactLifecycleService contacts;
+  private final java.time.Clock clock;
+  private final com.waygo.chat.service.TripChatLifecycleService chat;
+  private final com.waygo.contact.service.TripContactLifecycleService contacts;
 
-  public ApplicationServiceImpl(ApplicationMapper mapper, ObjectMapper json) {
+  public ApplicationServiceImpl(
+      ApplicationMapper mapper,
+      ObjectMapper json,
+      com.waygo.chat.service.TripChatLifecycleService chat,
+      com.waygo.contact.service.TripContactLifecycleService contacts,
+      java.time.Clock clock) {
     this.mapper = mapper;
     this.json = json;
-  }
-
-  @org.springframework.beans.factory.annotation.Autowired
-  public void setChat(com.waygo.chat.service.TripChatLifecycleService chat) {
+    this.clock = clock;
     this.chat = chat;
-  }
-
-  @org.springframework.beans.factory.annotation.Autowired
-  public void setContacts(com.waygo.contact.service.TripContactLifecycleService contacts) {
     this.contacts = contacts;
   }
 
-  @Transactional
+  @Transactional(isolation = org.springframework.transaction.annotation.Isolation.READ_COMMITTED)
   @Override
   public ApplicationResponse apply(
       String tripValue, CreateApplicationRequest body, HttpServletRequest request) {
@@ -88,7 +88,7 @@ public class ApplicationServiceImpl implements ApplicationService {
     Map<String, Object> trip = one(mapper.trip(tripId));
     if (number(trip, "owner_id") != ownerId) throw state("行程发布者已变化");
     if (ownerId == userId) throw state("不能申请自己发布的行程");
-    if (number(trip, "status") != 1 || number(trip, "departure_end") <= System.currentTimeMillis())
+    if (number(trip, "status") != 1 || number(trip, "departure_end") <= clock.millis())
       throw conflict("TRIP_EXPIRED", "行程已结束");
     if (booleanValue(trip, "paused")) throw state("该行程已暂停招募");
     if (!mapper.findCurrent(tripId, userId).isEmpty()) throw state("已有待审核申请");
@@ -131,25 +131,25 @@ public class ApplicationServiceImpl implements ApplicationService {
         offset);
   }
 
-  @Transactional
+  @Transactional(isolation = org.springframework.transaction.annotation.Isolation.READ_COMMITTED)
   @Override
   public ApplicationResponse accept(String value, HttpServletRequest request) {
     return resolve(value, request, "accept", true);
   }
 
-  @Transactional
+  @Transactional(isolation = org.springframework.transaction.annotation.Isolation.READ_COMMITTED)
   @Override
   public ApplicationResponse reject(String value, HttpServletRequest request) {
     return resolve(value, request, "reject", false);
   }
 
-  @Transactional
+  @Transactional(isolation = org.springframework.transaction.annotation.Isolation.READ_COMMITTED)
   @Override
   public ApplicationResponse withdraw(String value, HttpServletRequest request) {
     return resolve(value, request, "withdraw", false);
   }
 
-  @Transactional
+  @Transactional(isolation = org.springframework.transaction.annotation.Isolation.READ_COMMITTED)
   @Override
   public ParticipationLeaveResponse leave(
       String value, boolean confirmed, HttpServletRequest request) {
@@ -171,13 +171,12 @@ public class ApplicationServiceImpl implements ApplicationService {
     lockSchedules(actor, ownerId);
     row = one(mapper.participation(participationId));
     if (row.get("endedAt") != null) throw state("参与状态已变化");
-    if (number(row, "departureEnd") <= System.currentTimeMillis())
-      throw conflict("TRIP_EXPIRED", "行程已结束");
+    if (number(row, "departureEnd") <= clock.millis()) throw conflict("TRIP_EXPIRED", "行程已结束");
     if (mapper.endParticipation(participationId, 1) != 1) throw state("参与状态已变化");
     mapper.releaseSeatByTrip(tripId);
     mapper.removeCurrentParticipation(participationId);
-    if (chat != null) chat.revokeParticipation(participationId);
-    if (contacts != null) contacts.invalidateParticipation(participationId);
+    chat.revokeParticipation(participationId);
+    contacts.invalidateParticipation(participationId);
     mapper.createLifecycleEvent("MEMBER_LEFT", participationId);
     long eventId = mapper.lastInsertedId();
     mapper.createLifecycleNotification(ownerId, tripId, eventId, "MEMBER_LEFT");
@@ -222,13 +221,17 @@ public class ApplicationServiceImpl implements ApplicationService {
     lockSchedules(actor, applicant);
     Map<String, Object> trip = one(mapper.trip(tripId));
     Map<String, Object> current = application(applicationId);
+    if (accept && mapper.blocked(owner, applicant))
+      throw new ApiError(ApiStatus.NOT_FOUND, "NOT_FOUND", "申请当前不可操作");
+    if (accept
+        && (number(trip, "status") == STATUS_EXPIRED_TRIP
+            || number(trip, "departure_end") <= clock.millis()))
+      throw conflict("TRIP_EXPIRED", "行程已结束");
     if (number(current, "status") != 1 || mapper.findCurrent(tripId, applicant).isEmpty())
       throw state("申请状态已变化");
+    String groupConversationId = null;
     if (accept) {
-      if (mapper.blocked(owner, applicant))
-        throw new ApiError(ApiStatus.NOT_FOUND, "NOT_FOUND", "申请当前不可操作");
-      if (number(trip, "status") != 1
-          || number(trip, "departure_end") <= System.currentTimeMillis())
+      if (number(trip, "status") != 1 || number(trip, "departure_end") <= clock.millis())
         throw conflict("TRIP_EXPIRED", "行程已结束");
       if (number(trip, "confirmed") >= number(trip, "capacity"))
         throw conflict("TRIP_FULL", "当前行程已满员");
@@ -245,8 +248,7 @@ public class ApplicationServiceImpl implements ApplicationService {
       mapper.createParticipation(tripId, applicant, applicationId);
       long participationId = mapper.lastInsertedId();
       mapper.pointParticipation(tripId, applicant, participationId);
-      mapper.createGroupIfNeeded(tripId);
-      mapper.addCurrentGroupMembers(tripId);
+      groupConversationId = chat.synchronizeMembers(tripId).groupConversationId();
       emit(applicant, tripId, applicationId, "APPLICATION_ACCEPTED", "APPLICATION_ACCEPTED");
       for (Map<String, Object> pending : mapper.conflictingApplications(applicant, tripId)) {
         long id = number(pending, "applicationId");
@@ -272,6 +274,21 @@ public class ApplicationServiceImpl implements ApplicationService {
           action.equals("reject") ? "APPLICATION_REJECTED" : "APPLICATION_WITHDRAWN");
     }
     ApplicationResponse result = response(application(applicationId));
+    if (accept)
+      result =
+          new ApplicationResponse(
+              result.applicationId(),
+              result.tripId(),
+              result.userId(),
+              result.status(),
+              result.closeReason(),
+              result.note(),
+              result.participationId(),
+              groupConversationId,
+              result.endReason(),
+              result.tripSummary(),
+              result.createdAt(),
+              result.applicant());
     complete(actor, route, key, HTTP_OK, result);
     return result;
   }
@@ -340,6 +357,7 @@ public class ApplicationServiceImpl implements ApplicationService {
         str(row, "closeReason"),
         str(row, "note"),
         str(row, "participationId"),
+        str(row, "groupConversationId"),
         str(row, "endReason"),
         tripSummary(row),
         str(row, "createdAt"),
@@ -366,6 +384,7 @@ public class ApplicationServiceImpl implements ApplicationService {
         reason(row.get("closeReason")),
         str(row, "note"),
         str(row, "participationId"),
+        str(row, "groupConversationId"),
         str(row, "endReason"),
         tripSummary(row),
         str(row, "createdAt"),

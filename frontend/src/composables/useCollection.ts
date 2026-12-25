@@ -7,6 +7,7 @@ export function apiError(reason: unknown, unavailable = false): string {
   const error = reason as { response?: { status?: number; data?: { message?: string } } }
   if (error.response?.status === 401) return '登录状态已失效，请重新登录后继续。'
   if (error.response?.status === 403) return error.response.data?.message || '当前账号没有执行此操作的权限。'
+  if (error.response?.status === 404) return '此资源不存在或你已无权访问。'
   if (unavailable && [404, 405, 501].includes(error.response?.status ?? 0)) return '此功能的服务接口尚未就绪，当前无法读取或保存真实数据。'
   return error.response?.data?.message || '暂时无法连接服务，请检查网络后重试。'
 }

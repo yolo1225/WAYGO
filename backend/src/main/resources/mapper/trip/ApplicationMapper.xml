@@ -17,21 +17,21 @@
   </select>
   <select id="application" resultType="map">
     SELECT a.id,a.trip_id,a.user_id,a.status,a.close_reason AS closeReason,a.note,a.created_at AS createdAt,
-      CAST(tp.id AS CHAR) AS participationId,
+      CAST(tp.id AS CHAR) AS participationId,CAST(gm.conversation_id AS CHAR) AS groupConversationId,
       CASE tp.end_reason WHEN 1 THEN 'LEFT' WHEN 2 THEN 'CANCELLED' WHEN 3 THEN 'EXPIRED' END AS endReason,
       t.owner_id AS ownerId,t.origin_text AS originText,t.destination_text AS destinationText,
       t.departure_start AS departureStart,t.departure_end AS departureEnd,
       CASE WHEN t.status=2 THEN 'CANCELLED' WHEN t.status=3 OR t.departure_end&lt;=UTC_TIMESTAMP(3) THEN 'EXPIRED' ELSE 'ACTIVE' END AS tripStatus,p.nickname
     FROM trip_application a JOIN trip t ON t.id=a.trip_id JOIN user_profile p ON p.user_id=a.user_id
-      LEFT JOIN trip_participation tp ON tp.application_id=a.id WHERE a.id=#{applicationId} FOR UPDATE
+        LEFT JOIN trip_participation tp ON tp.application_id=a.id LEFT JOIN group_membership gm ON gm.participation_id=tp.id WHERE a.id=#{applicationId} FOR UPDATE
   </select>
   <select id="applicationSnapshot" resultType="map">
     SELECT a.id,a.trip_id,a.user_id,a.status,a.close_reason AS closeReason,a.note,a.created_at AS createdAt,
-      CAST(tp.id AS CHAR) AS participationId,
+      CAST(tp.id AS CHAR) AS participationId,CAST(gm.conversation_id AS CHAR) AS groupConversationId,
       CASE tp.end_reason WHEN 1 THEN 'LEFT' WHEN 2 THEN 'CANCELLED' WHEN 3 THEN 'EXPIRED' END AS endReason,
       t.owner_id AS ownerId,t.departure_start AS departureStart,t.departure_end AS departureEnd,p.nickname
     FROM trip_application a JOIN trip t ON t.id=a.trip_id JOIN user_profile p ON p.user_id=a.user_id
-      LEFT JOIN trip_participation tp ON tp.application_id=a.id WHERE a.id=#{applicationId}
+        LEFT JOIN trip_participation tp ON tp.application_id=a.id LEFT JOIN group_membership gm ON gm.participation_id=tp.id WHERE a.id=#{applicationId}
   </select>
   <select id="findCurrent" resultType="map">SELECT application_id FROM current_application WHERE trip_id=#{tripId} AND user_id=#{userId}</select>
   <select id="findParticipation" resultType="map">SELECT participation_id FROM current_participation WHERE trip_id=#{tripId} AND user_id=#{userId}</select>
@@ -68,7 +68,7 @@
       CASE WHEN EXISTS(SELECT 1 FROM user_block b WHERE (b.actor_id=a.user_id AND b.target_id=t.owner_id) OR (b.actor_id=t.owner_id AND b.target_id=a.user_id)) THEN NULL ELSE t.destination_text END AS destinationText,
       t.departure_start AS departureStart,t.departure_end AS departureEnd,
       CASE WHEN t.status=2 THEN 'CANCELLED' WHEN t.status=3 OR t.departure_end&lt;=UTC_TIMESTAMP(3) THEN 'EXPIRED' ELSE 'ACTIVE' END AS tripStatus,
-      CAST(tp.id AS CHAR) AS participationId,CASE tp.end_reason WHEN 1 THEN 'LEFT' WHEN 2 THEN 'CANCELLED' WHEN 3 THEN 'EXPIRED' END AS endReason
+      CAST(tp.id AS CHAR) AS participationId,CAST(gm.conversation_id AS CHAR) AS groupConversationId,CASE tp.end_reason WHEN 1 THEN 'LEFT' WHEN 2 THEN 'CANCELLED' WHEN 3 THEN 'EXPIRED' END AS endReason
     FROM trip_application a JOIN trip t ON t.id=a.trip_id LEFT JOIN trip_participation tp ON tp.application_id=a.id
     WHERE a.user_id=#{userId} AND (#{status} IS NULL OR
       (CASE WHEN a.status=1 AND (t.status IN (2,3) OR t.departure_end&lt;=UTC_TIMESTAMP(3)) THEN 5 ELSE a.status END)=#{status})
@@ -98,8 +98,6 @@
   <insert id="createEvent">INSERT INTO outbox_event(event_type,aggregate_id,status,next_attempt_at,created_at) VALUES(#{type},#{aggregateId},1,UTC_TIMESTAMP(3),UTC_TIMESTAMP(3))</insert>
   <insert id="notify">INSERT INTO notification(recipient_id,event_id,kind,trip_id,application_id,created_at) VALUES(#{recipientId},#{eventId},#{kind},#{tripId},#{applicationId},UTC_TIMESTAMP(3))</insert>
   <insert id="pointParticipation">INSERT INTO current_participation(trip_id,user_id,participation_id) VALUES(#{tripId},#{userId},#{participationId})</insert>
-  <insert id="createGroupIfNeeded">INSERT INTO conversation(kind,trip_id,created_at) SELECT 2,#{tripId},UTC_TIMESTAMP(3) WHERE (SELECT COUNT(*) FROM current_participation WHERE trip_id=#{tripId})&gt;=3 ON DUPLICATE KEY UPDATE id=id</insert>
-  <insert id="addCurrentGroupMembers">INSERT IGNORE INTO group_membership(participation_id,trip_id,user_id,conversation_id,first_visible_seq) SELECT cp.participation_id,cp.trip_id,cp.user_id,c.id,c.last_seq+1 FROM current_participation cp JOIN conversation c ON c.trip_id=cp.trip_id AND c.kind=2 WHERE cp.trip_id=#{tripId}</insert>
   <select id="participation" resultType="map">
     SELECT p.id,p.trip_id AS tripId,p.user_id AS userId,p.kind,p.ended_at AS endedAt,
       t.owner_id AS ownerId,t.status,t.departure_end AS departureEnd
@@ -110,7 +108,6 @@
   <update id="releaseSeat">UPDATE trip SET confirmed_count=GREATEST(0, confirmed_count-1) WHERE id=(SELECT trip_id FROM trip_participation WHERE id=#{participationId})</update>
   <update id="releaseSeatByTrip">UPDATE trip SET confirmed_count=GREATEST(0, confirmed_count-1) WHERE id=#{tripId}</update>
   <delete id="removeCurrentParticipation">DELETE FROM current_participation WHERE participation_id=#{participationId}</delete>
-  <update id="revokeGroupMembership">UPDATE group_membership SET revoked_at=UTC_TIMESTAMP(3) WHERE participation_id=#{participationId} AND revoked_at IS NULL</update>
   <insert id="createLifecycleEvent">INSERT INTO outbox_event(event_type,aggregate_id,status,next_attempt_at,created_at) VALUES(#{type},#{aggregateId},1,UTC_TIMESTAMP(3),UTC_TIMESTAMP(3))</insert>
   <insert id="createLifecycleNotification">INSERT INTO notification(recipient_id,event_id,kind,trip_id,created_at) VALUES(#{recipientId},#{eventId},#{kind},#{tripId},UTC_TIMESTAMP(3))</insert>
 </mapper>

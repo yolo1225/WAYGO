@@ -26,8 +26,7 @@ class TripExpiryServiceTest {
     when(mapper.findTripForUpdate(1L)).thenReturn(List.of(trip(1, END.toEpochMilli())));
 
     boolean expired =
-        new TripExpiryService(
-                mapper, java.time.Clock.fixed(END.minusSeconds(1), java.time.ZoneOffset.UTC))
+        expiry(mapper, java.time.Clock.fixed(END.minusSeconds(1), java.time.ZoneOffset.UTC))
             .expireOne(1L, END.minusSeconds(1));
 
     assertThat(expired).isFalse();
@@ -45,8 +44,7 @@ class TripExpiryServiceTest {
     when(mapper.lastInsertedId()).thenReturn(99L);
 
     boolean expired =
-        new TripExpiryService(mapper, java.time.Clock.fixed(END, java.time.ZoneOffset.UTC))
-            .expireOne(1L, END);
+        expiry(mapper, java.time.Clock.fixed(END, java.time.ZoneOffset.UTC)).expireOne(1L, END);
 
     assertThat(expired).isTrue();
     InOrder order = inOrder(mapper);
@@ -66,16 +64,25 @@ class TripExpiryServiceTest {
     row.put("departureEnd", java.time.LocalDateTime.ofInstant(END, java.time.ZoneOffset.UTC));
     when(mapper.findTripForUpdate(1L)).thenReturn(List.of(row));
     when(mapper.expireTrip(eq(1L), any(Timestamp.class))).thenReturn(1);
-    assertThat(new TripExpiryService(mapper).expireOne(1L, END)).isTrue();
+    assertThat(expiry(mapper, java.time.Clock.systemUTC()).expireOne(1L, END)).isTrue();
   }
 
   @Test
   void schedulerUsesInjectedClockAndProductionBatch() {
     TripMapper mapper = Mockito.mock(TripMapper.class);
     when(mapper.findDueTripIds(Timestamp.from(END), 100)).thenReturn(List.of());
-    new TripExpiryService(mapper, java.time.Clock.fixed(END, java.time.ZoneOffset.UTC))
-        .scheduledExpire();
+    expiry(mapper, java.time.Clock.fixed(END, java.time.ZoneOffset.UTC)).scheduledExpire();
     Mockito.verify(mapper).findDueTripIds(Timestamp.from(END), 100);
+  }
+
+  private static TripExpiryService expiry(TripMapper mapper, java.time.Clock clock) {
+    var adapter = new com.waygo.trip.service.impl.TripLifecycleAdapters(mapper);
+    return new TripExpiryService(
+        mapper,
+        clock,
+        adapter,
+        adapter,
+        Mockito.mock(com.waygo.chat.service.TripChatLifecycleService.class));
   }
 
   private static Map<String, Object> trip(long status, long departureEnd) {

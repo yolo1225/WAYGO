@@ -9,6 +9,7 @@ public final class ApiStatus {
   public static final int PAYLOAD_TOO_LARGE = 413;
   public static final int UNSUPPORTED_MEDIA_TYPE = 415;
   public static final int TOO_MANY_REQUESTS = 429;
+  public static final int INTERNAL_SERVER_ERROR = 500;
 
   private ApiStatus() {}
 }

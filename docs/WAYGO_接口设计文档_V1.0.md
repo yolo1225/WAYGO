@@ -550,6 +550,8 @@ groupConversationId 仅在本人拥有阅读资格时给出。分享链接复用
 
 原子占一个名额，撤回该人其他冲突待审；发布者加两名成员时建群。最后一席并发仅一次成功。失败 TRIP_FULL、TIME_CONFLICT、TRIP_EXPIRED、STATE_CHANGED。
 
+已完成资源和操作者鉴权后，若行程已自然过期，即使过期任务已将待审申请终止，接受操作仍返回 TRIP_EXPIRED；其他申请状态变化返回 STATE_CHANGED。
+
 ### `POST /applications/{id}/reject`
 
 基线 · 发布者 · K。路径为当次 applicationId。

@@ -8,6 +8,7 @@ public record ApplicationResponse(
     String closeReason,
     String note,
     String participationId,
+    String groupConversationId,
     String endReason,
     ApplicationTripSummary tripSummary,
     String createdAt,

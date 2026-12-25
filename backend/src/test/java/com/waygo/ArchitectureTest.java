@@ -10,6 +10,24 @@ import org.apache.ibatis.annotations.Mapper;
 import org.junit.jupiter.api.Test;
 
 class ArchitectureTest {
+  @Test
+  void chatAndRelationCannotCreateBusinessDependencyCycles() {
+    noClasses()
+        .that()
+        .resideInAPackage("com.waygo.chat..")
+        .should()
+        .dependOnClassesThat()
+        .resideInAnyPackage("com.waygo.trip..")
+        .check(CLASSES);
+    noClasses()
+        .that()
+        .resideInAPackage("com.waygo.relation..")
+        .should()
+        .dependOnClassesThat()
+        .resideInAnyPackage("com.waygo.chat..", "com.waygo.trip..")
+        .check(CLASSES);
+  }
+
   private static final JavaClasses CLASSES =
       new ClassFileImporter()
           .withImportOption(new ImportOption.DoNotIncludeTests())

@@ -25,7 +25,13 @@ class TripLifecycleServiceTest {
   private final TripMapper mapper = mock(TripMapper.class);
   private final ObjectMapper json = new ObjectMapper();
   private final TripServiceImpl service =
-      new TripServiceImpl(mapper, mock(AuthService.class), json);
+      new TripServiceImpl(
+          mapper,
+          mock(AuthService.class),
+          json,
+          new com.waygo.trip.service.impl.TripLifecycleAdapters(mapper),
+          new com.waygo.trip.service.impl.TripLifecycleAdapters(mapper),
+          mock(com.waygo.chat.service.TripChatLifecycleService.class));
   private final MockHttpServletRequest request = new MockHttpServletRequest();
 
   @BeforeEach

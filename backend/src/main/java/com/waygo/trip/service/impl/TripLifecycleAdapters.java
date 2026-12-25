@@ -1,6 +1,5 @@
 package com.waygo.trip.service.impl;
 
-import com.waygo.chat.service.TripChatLifecycleService;
 import com.waygo.contact.service.TripContactLifecycleService;
 import com.waygo.events.service.NotificationEventService;
 import com.waygo.trip.mapper.TripMapper;
@@ -8,7 +7,7 @@ import java.util.List;
 import java.util.Map;
 
 public class TripLifecycleAdapters
-    implements NotificationEventService, TripContactLifecycleService, TripChatLifecycleService {
+    implements NotificationEventService, TripContactLifecycleService {
   private final TripMapper mapper;
 
   public TripLifecycleAdapters(TripMapper mapper) {
@@ -40,7 +39,4 @@ public class TripLifecycleAdapters
   public void invalidate(long tripId, int reason) {
     mapper.invalidateContacts(tripId, reason);
   }
-
-  @Override
-  public void revokeParticipation(long participationId) {}
 }

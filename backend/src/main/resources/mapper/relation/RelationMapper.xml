@@ -1,0 +1,12 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE mapper PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN" "https://mybatis.org/dtd/mybatis-3-mapper.dtd">
+<mapper namespace="com.waygo.relation.mapper.RelationMapper">
+  <select id="exists" resultType="boolean">SELECT EXISTS(SELECT 1 FROM user_account WHERE id=#{userId})</select>
+  <insert id="ensurePair">INSERT INTO user_pair(low_user_id,high_user_id) VALUES(#{low},#{high}) ON DUPLICATE KEY UPDATE id=id</insert>
+  <select id="lockPair" resultType="map">SELECT * FROM user_pair WHERE low_user_id=#{low} AND high_user_id=#{high} FOR UPDATE</select>
+  <select id="follows" resultType="boolean">SELECT EXISTS(SELECT 1 FROM user_follow WHERE actor_id=#{actor} AND target_id=#{target})</select>
+  <select id="blocked" resultType="boolean">SELECT EXISTS(SELECT 1 FROM user_block WHERE (actor_id=#{actor} AND target_id=#{target}) OR (actor_id=#{target} AND target_id=#{actor}))</select>
+  <insert id="follow">INSERT INTO user_follow(actor_id,target_id,created_at) VALUES(#{actor},#{target},UTC_TIMESTAMP(3)) ON DUPLICATE KEY UPDATE actor_id=actor_id</insert>
+  <delete id="unfollow">DELETE FROM user_follow WHERE actor_id=#{actor} AND target_id=#{target}</delete>
+  <update id="consume">UPDATE user_pair SET <choose><when test="low">low_dm_used=low_dm_used+1</when><otherwise>high_dm_used=high_dm_used+1</otherwise></choose> WHERE id=#{pairId}</update>
+</mapper>

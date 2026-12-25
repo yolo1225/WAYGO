@@ -1,0 +1,33 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE mapper PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN" "https://mybatis.org/dtd/mybatis-3-mapper.dtd">
+<mapper namespace="com.waygo.chat.mapper.ConversationMapper">
+  <sql id="conversationColumns">c.*,p.low_user_id,p.high_user_id</sql>
+  <select id="conversation" resultType="map">SELECT <include refid="conversationColumns"/> FROM conversation c LEFT JOIN user_pair p ON p.id=c.pair_id WHERE c.id=#{id}</select>
+  <select id="lockConversation" resultType="map">SELECT c.*,p.low_user_id,p.high_user_id FROM conversation c LEFT JOIN user_pair p ON p.id=c.pair_id WHERE c.id=#{id} FOR UPDATE</select>
+  <select id="trip" resultType="map">SELECT * FROM trip WHERE id=#{id}</select>
+  <select id="lockTrip" resultType="map">SELECT * FROM trip WHERE id=#{id} FOR UPDATE</select>
+  <select id="membership" resultType="map">SELECT * FROM group_membership WHERE conversation_id=#{id} AND user_id=#{user} AND revoked_at IS NULL ORDER BY participation_id DESC LIMIT 1</select>
+  <select id="list" resultType="map">SELECT c.id FROM conversation c LEFT JOIN user_pair p ON p.id=c.pair_id WHERE (c.kind=1 AND (p.low_user_id=#{user} OR p.high_user_id=#{user}) AND NOT EXISTS(SELECT 1 FROM user_block b WHERE (b.actor_id=p.low_user_id AND b.target_id=p.high_user_id) OR (b.actor_id=p.high_user_id AND b.target_id=p.low_user_id))) OR (c.kind=2 AND EXISTS(SELECT 1 FROM group_membership g WHERE g.conversation_id=c.id AND g.user_id=#{user} AND g.revoked_at IS NULL)) ORDER BY COALESCE((SELECT MAX(cm.created_at) FROM chat_message cm WHERE cm.conversation_id=c.id AND NOT EXISTS(SELECT 1 FROM user_block b WHERE (b.actor_id=#{user} AND b.target_id=cm.sender_id) OR (b.target_id=#{user} AND b.actor_id=cm.sender_id)) AND cm.seq_no&gt;=COALESCE((SELECT MAX(g.first_visible_seq) FROM group_membership g WHERE g.conversation_id=c.id AND g.user_id=#{user} AND g.revoked_at IS NULL),1) AND NOT EXISTS(SELECT 1 FROM group_message_hidden h WHERE h.message_id=cm.id AND h.viewer_id=#{user})),c.created_at) DESC,c.id DESC</select>
+  <select id="members" resultType="map">SELECT g.user_id,p.nickname,CASE tp.kind WHEN 1 THEN 'OWNER' ELSE 'MEMBER' END AS role FROM group_membership g JOIN user_profile p ON p.user_id=g.user_id JOIN trip_participation tp ON tp.id=g.participation_id WHERE g.conversation_id=#{id} AND g.revoked_at IS NULL ORDER BY g.participation_id</select>
+  <insert id="createDirect">INSERT INTO conversation(kind,pair_id,consultation_trip_id,created_at) VALUES(1,#{pair},NULLIF(#{trip},0),#{now}) ON DUPLICATE KEY UPDATE pair_id=VALUES(pair_id)</insert>
+  <select id="directId" resultType="java.lang.Long">SELECT id FROM conversation WHERE pair_id=#{pair} AND kind=1 LIMIT 1 FOR UPDATE</select>
+  <insert id="createGroup">INSERT INTO conversation(kind,trip_id,created_at) SELECT 2,#{trip},#{now} WHERE (SELECT COUNT(*) FROM current_participation WHERE trip_id=#{trip})&gt;=3 ON DUPLICATE KEY UPDATE id=id</insert>
+  <select id="groupId" resultType="java.lang.Long">SELECT id FROM conversation WHERE trip_id=#{trip} AND kind=2</select>
+  <select id="missingMembers" resultType="map">SELECT cp.* FROM current_participation cp WHERE cp.trip_id=#{trip} AND NOT EXISTS(SELECT 1 FROM group_membership g WHERE g.participation_id=cp.participation_id) ORDER BY cp.participation_id</select>
+  <insert id="addMember">INSERT INTO group_membership(participation_id,trip_id,user_id,conversation_id,first_visible_seq) VALUES(#{participation},#{trip},#{user},#{conversation},#{first})</insert>
+  <update id="bump">UPDATE conversation SET last_seq=last_seq+1 WHERE id=#{id}</update>
+  <insert id="insertMessage">INSERT INTO chat_message(conversation_id,seq_no,sender_id,kind,client_message_id,request_digest,body,created_at) VALUES(#{id},#{seq},#{user},1,#{clientId},#{digest},#{text},#{now})</insert>
+  <insert id="insertSystem">INSERT INTO chat_message(conversation_id,seq_no,kind,system_code,system_ref_id,created_at) VALUES(#{id},#{seq},2,#{code},#{reference},#{now})</insert>
+  <select id="retry" resultType="map">SELECT * FROM chat_message WHERE conversation_id=#{id} AND sender_id=#{user} AND client_message_id=#{clientId} FOR UPDATE</select>
+  <sql id="visible">conversation_id=#{id} AND seq_no&gt;=#{first} AND kind IN(1,2) AND NOT EXISTS(SELECT 1 FROM user_block b WHERE (b.actor_id=#{user} AND b.target_id=chat_message.sender_id) OR (b.target_id=#{user} AND b.actor_id=chat_message.sender_id)) AND NOT EXISTS(SELECT 1 FROM group_message_hidden h WHERE h.message_id=chat_message.id AND h.viewer_id=#{user})</sql>
+  <select id="messages" resultType="map">SELECT * FROM chat_message WHERE <include refid="visible"/> <choose><when test="forward">AND seq_no&gt;#{edge} ORDER BY seq_no ASC</when><otherwise>AND seq_no&lt;#{edge} ORDER BY seq_no DESC</otherwise></choose> LIMIT #{limit}</select>
+  <select id="message" resultType="map">SELECT * FROM chat_message WHERE <include refid="visible"/> AND seq_no=#{seq}</select>
+  <select id="latest" resultType="map">SELECT * FROM chat_message WHERE <include refid="visible"/> ORDER BY seq_no DESC LIMIT 1</select>
+  <select id="unread" resultType="long">SELECT COUNT(*) FROM chat_message WHERE <include refid="visible"/> AND seq_no&gt;#{read} AND (sender_id IS NULL OR sender_id&lt;&gt;#{user})</select>
+  <select id="directRead" resultType="java.lang.Long">SELECT read_seq FROM conversation_read WHERE conversation_id=#{id} AND user_id=#{user}</select>
+  <select id="groupRead" resultType="java.lang.Long">SELECT read_seq FROM group_read WHERE participation_id=#{participation}</select>
+  <insert id="markDirect">INSERT INTO conversation_read(conversation_id,user_id,read_seq) VALUES(#{id},#{user},#{seq}) ON DUPLICATE KEY UPDATE read_seq=GREATEST(read_seq,#{seq})</insert>
+  <insert id="markGroup">INSERT INTO group_read(participation_id,read_seq) VALUES(#{participation},#{seq}) ON DUPLICATE KEY UPDATE read_seq=GREATEST(read_seq,#{seq})</insert>
+  <select id="participation" resultType="map">SELECT * FROM trip_participation WHERE id=#{participation}</select>
+  <update id="revoke">UPDATE group_membership SET revoked_at=#{now} WHERE participation_id=#{participation} AND revoked_at IS NULL</update>
+</mapper>

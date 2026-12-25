@@ -41,6 +41,32 @@ Invoke-RestMethod 'http://localhost:8080/api/v1/health'
 
 runner 的 API 默认地址为 http://localhost:8080。可分别通过 WAYGO_ISSUE1_API 至 WAYGO_ISSUE4_API 指定其他本机 HTTP(S) origin，runner 会设置 Vite 代理使用的 WAYGO_API_TARGET。只使用本地隔离测试数据。Issue #1 两个依赖邮件的重设场景保留为显式 skip，并标记 SMTP deferred；它们属于延期资产，不计入当前通过范围。接入 SMTP 后需恢复场景和环境配置，再验证邮件链路。
 
+## Issue 5 隔离可控时钟环境
+
+Issue #5 及子 Issue #8–#10 使用下述隔离环境验收，最新通过范围和剩余缺口以测试覆盖矩阵为准。业务测试仅由用户按需运行，测试发现或编译成功不表示验收通过。此环境独立于 issue1 至 issue4 的 Compose 库。
+
+需要 Docker、JDK 21、Maven、Node 和本机 Edge。先安装本技能依赖与前端依赖。终端 A 在仓库根目录设置控制令牌，再启动专用服务器。
+
+~~~powershell
+# 两个终端使用同一个值。不要将该值提交到仓库。
+$env:WAYGO_ISSUE5_CONTROL_TOKEN = '<本轮至少24字符的随机字符串>'
+& ./.cursor/skills/verify-waygo/issue5-server.ps1
+~~~
+
+该脚本只编译测试源码并准备测试类路径，然后启动测试专用入口及临时 MySQL Testcontainers，不执行业务测试。API 默认监听 `127.0.0.1:18080`，时钟管理监听 `127.0.0.1:18085`。数据库凭据来自本次容器，避免复用开发库。启动后可在终端 B 检查就绪，设置相同控制令牌，再调用 runner。
+
+~~~powershell
+$env:WAYGO_ISSUE5_CONTROL_TOKEN = '<与终端A相同的值>'
+Invoke-RestMethod 'http://127.0.0.1:18080/actuator/health/readiness'
+& ./.cursor/skills/verify-waygo/run.ps1 issue5
+~~~
+
+API 就绪应为 UP，随后 fixture 校验时钟端点的 `environment=issue5-test`。仅允许本机 HTTP(S) origin。自定义应用端口使用 `issue5-server.ps1 -Port 18081` 和 runner 终端的 `WAYGO_ISSUE5_API=http://127.0.0.1:18081`。自定义时钟端口使用 `-ControlPort 18086` 和 `WAYGO_ISSUE5_CONTROL_URL=http://127.0.0.1:18086`。自定义 Vite 端口时在两个终端都设置相同 `WAYGO_VERIFY_PORT`。
+
+测试类路径显式导入 `Issue5TestConfiguration`，禁用定时调度并提供单调可控 Clock。控制入口不在生产包内，仅带控制令牌的 loopback 请求可以读取或推进时间。推进时间会同步调用公开的行程过期服务。生产过期服务、申请时间校验和聊天权限使用注入 Clock；测试配置不会自行模拟群聊资格。
+
+运行结束自动关闭本轮浏览器、Vite 并保留 trace、截图、协议帧附件。Playwright Test 的统一 trace 包含各账号上下文，fixture 另存每个账号的截图和协议附件。终端 A 按 Ctrl+C 结束专用应用，由关闭钩子释放控制端口、Spring 上下文和本轮 MySQL。异常退出按公共 Cleanup 核对 PID 和 Testcontainers 标签，仅清理本轮容器。此环境不使用 `docker compose down`。时钟不支持回退，需重新开始时重启专用服务器，数据库也重新隔离。
+
 ## Doctor
 
 ~~~powershell
@@ -67,9 +93,10 @@ runner 的 API 默认地址为 http://localhost:8080。可分别通过 WAYGO_ISS
 | issue3-entry | 三条访客深链登录保护 | 不需要后端，不能代替 issue3 |
 | issue3 | 申请、审核、历史和并发名额 / 时间冲突 | 隔离 API，随机账号 |
 | issue4 | 暂停、恢复、编辑、取消、退出和历史通知 | 隔离 API，随机账号；自动过期边界由独立后端测试覆盖 |
+| issue5 | #8 关注额度、#9 同步未读、#10 群聊资格与生命周期，共 8 个浏览器场景 | 专用测试类路径 API、临时 MySQL、控制令牌和服务端可控 Clock，准备步骤见上 |
 | design | 320 / 390 / 768 / 1440px 响应式视觉检查 | 使用请求拦截数据，本地手动执行，不证明真实后端行为 |
 
-all 不包含 Issue #1–#4 或 design。各 Issue 场景有自己的数据和断言，不保证每条都执行 Doctor。需要入口排查时单独运行 Doctor。
+all 不包含 Issue #1–#5 或 design。各 Issue 场景有自己的数据和断言，不保证每条都执行 Doctor。需要入口排查时单独运行 Doctor。
 
 ## Evidence
 

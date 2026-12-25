@@ -24,25 +24,9 @@ public class TripExpiryService {
   private final Clock clock;
   private final NotificationEventService events;
   private final TripContactLifecycleService contacts;
+  private final TripChatLifecycleService chat;
 
-  public TripExpiryService(TripMapper mapper) {
-    this(
-        mapper,
-        Clock.systemUTC(),
-        new com.waygo.trip.service.impl.TripLifecycleAdapters(mapper),
-        new com.waygo.trip.service.impl.TripLifecycleAdapters(mapper),
-        new com.waygo.trip.service.impl.TripLifecycleAdapters(mapper));
-  }
-
-  public TripExpiryService(TripMapper mapper, Clock clock) {
-    this(
-        mapper,
-        clock,
-        new com.waygo.trip.service.impl.TripLifecycleAdapters(mapper),
-        new com.waygo.trip.service.impl.TripLifecycleAdapters(mapper),
-        new com.waygo.trip.service.impl.TripLifecycleAdapters(mapper));
-  }
-
+  @Autowired
   public TripExpiryService(
       TripMapper mapper,
       Clock clock,
@@ -53,15 +37,7 @@ public class TripExpiryService {
     this.clock = clock;
     this.events = events;
     this.contacts = contacts;
-  }
-
-  @Autowired
-  public TripExpiryService(
-      TripMapper mapper, NotificationEventService events, TripContactLifecycleService contacts) {
-    this.mapper = mapper;
-    this.clock = Clock.systemUTC();
-    this.events = events;
-    this.contacts = contacts;
+    this.chat = chat;
   }
 
   @Transactional
@@ -96,6 +72,7 @@ public class TripExpiryService {
     mapper.removeTripCurrentParticipations(tripId);
     contacts.invalidate(tripId, REASON_EXPIRED_CONTACT);
     if (mapper.expireTrip(tripId, Timestamp.from(now)) != 1) return false;
+    chat.tripEnded(tripId, true);
     long eventId = events.createEvent("TRIP_EXPIRED", tripId);
     events.notifyMembers(members, tripId, eventId, "TRIP_EXPIRED");
     for (Map<String, Object> pending : pendingRows)

@@ -1,0 +1,1 @@
+ssh -o IdentitiesOnly=yes -i "D:\develop\_ecs1.pem" root@8.136.103.93

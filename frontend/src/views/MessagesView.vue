@@ -7,12 +7,36 @@ import { timeLabel } from '../api/types'
 import { useSessionStore } from '../stores/session'
 import FeedbackState from '../components/FeedbackState.vue'
 import TripContacts from '../components/TripContacts.vue'
-interface Conversation { conversationId: string; kind: string; unreadCount: number; lastVisibleMessage: { text?: string } | null; canSend: boolean; remainingDirectMessages: number | null; tripId?: string }
+interface Conversation { conversationId: string; kind: string; peerUserId?: string; unreadCount: number; lastVisibleMessage: { text?: string } | null; canSend: boolean; remainingDirectMessages: number | null; tripId?: string; readOnlyReason?: string }
 interface Message { messageId: string; seq: string; kind: string; senderId: string; text?: string; createdAt: string; systemCode?: string }
 const route = useRoute(), session = useSessionStore()
 const { items: conversations, loading, error, load, nextCursor } = useCollection<Conversation>(() => '/conversations')
 const id = computed(() => String(route.params.conversationId || ''))
 const current = computed(() => conversations.value.find(item => item.conversationId === id.value))
+const following = ref(false), relationshipLoading = ref(false), followBusy = ref(false)
+watch(() => current.value?.peerUserId, async peer => {
+  following.value = false
+  relationshipLoading.value = false
+  if (!peer) return
+  relationshipLoading.value = true
+  try {
+    const response = await apiClient.get<{ following: boolean }>(`/users/${peer}/relationship`)
+    if (current.value?.peerUserId === peer) following.value = response.data.following
+  } catch (reason) { if (current.value?.peerUserId === peer) actionError.value = apiError(reason) }
+  finally { if (current.value?.peerUserId === peer) relationshipLoading.value = false }
+}, { immediate: true })
+async function toggleFollow() {
+  const peer = current.value?.peerUserId
+  if (!peer || followBusy.value) return
+  followBusy.value = true
+  try {
+    if (following.value) await apiClient.delete(`/me/follows/${peer}`)
+    else await apiClient.put(`/me/follows/${peer}`)
+    if (current.value?.peerUserId === peer) following.value = !following.value
+    await load()
+  } catch (reason) { actionError.value = apiError(reason) }
+  finally { followBusy.value = false }
+}
 const messages = ref<Message[]>([]), messageLoading = ref(false), messageError = ref(''), actionError = ref(''), text = ref(''), ready = ref(false), sending = ref(false), connection = ref('尚未连接实时消息服务'), connecting = ref(false)
 const chatBody = ref<HTMLElement | null>(null)
 const cursor = ref<string | null>(null)
@@ -29,13 +53,34 @@ async function loadMessages(more = false) {
   try {
     const response = await apiClient.get<{ items: Message[]; nextCursor: string | null }>(`/conversations/${encodeURIComponent(activeId)}/messages`, { params: more ? { cursor: cursor.value, beforeSeq: messages.value[0]?.seq } : undefined })
     if (request !== generation || id.value !== activeId) return
-    messages.value = more ? [...response.data.items, ...messages.value] : response.data.items
+    messages.value = Array.from(new Map((more ? [...response.data.items, ...messages.value] : response.data.items).map(message => [message.seq, message])).values())
     cursor.value = response.data.nextCursor
     if (!more) void scrollToBottom()
     const latest = messages.value.at(-1)
     if (latest) void apiClient.put(`/conversations/${encodeURIComponent(activeId)}/read`, { readSeq: latest.seq }).catch(() => {})
   } catch (reason) { if (request === generation) { messages.value = []; messageError.value = apiError(reason, true) } }
   finally { if (request === generation) messageLoading.value = false }
+}
+async function syncMessages(clear = false) {
+  if (clear) messages.value = []
+  await load()
+  if (!id.value) return
+  if (!current.value) { messages.value = []; cursor.value = null; messageError.value = '此会话不存在或你已无权访问。'; return }
+  const afterSeq = messages.value.at(-1)?.seq
+  if (!afterSeq) { await loadMessages(); return }
+  const activeId = id.value, request = ++generation
+  let next: string | null = null
+  try {
+    do {
+      const response: { data: { items: Message[]; nextCursor: string | null } } = await apiClient.get(`/conversations/${encodeURIComponent(activeId)}/messages`, { params: { afterSeq, ...(next ? { cursor: next } : {}) } })
+      if (request !== generation || id.value !== activeId) return
+      messages.value = Array.from(new Map([...messages.value, ...response.data.items].map(message => [message.seq, message])).values())
+      next = response.data.nextCursor
+    } while (next)
+    const latest = messages.value.at(-1)
+    if (latest) await apiClient.put(`/conversations/${encodeURIComponent(activeId)}/read`, { readSeq: latest.seq })
+    await scrollToBottom()
+  } catch (reason) { if (request === generation) { messages.value = []; messageError.value = apiError(reason) } }
 }
 async function connect() {
   const attempt = ++connectionGeneration
@@ -50,10 +95,10 @@ async function connect() {
       if (socket !== ws) return
       let data: Record<string, string>
       try { data = JSON.parse(event.data) } catch { return }
-      if (data.type === 'session.ready') { ready.value = true; connecting.value = false; connection.value = '实时服务已连接'; void load(); void loadMessages() }
+      if (data.type === 'session.ready') { ready.value = true; connecting.value = false; connection.value = '实时服务已连接'; void syncMessages() }
       if (data.type === 'message.ack' && data.clientMessageId === pendingId && data.conversationId === id.value) { clearTimeout(timer); sending.value = false; if (text.value.trim() === pendingText) text.value = ''; pendingId = ''; void loadMessages(); void load() }
       if (data.type === 'error' && data.requestId === pendingRequest) { clearTimeout(timer); sending.value = false; actionError.value = data.message || '消息发送失败，请重试。' }
-      if (data.type === 'conversation.changed') { messages.value = []; void load(); void loadMessages() }
+      if (data.type === 'conversation.changed') { void syncMessages(!data.conversationId) }
     }
     ws.onclose = () => { if (socket === ws) { ready.value = false; connecting.value = false; sending.value = false; connection.value = '实时消息服务暂不可用，可重试连接。' } }
     ws.onerror = () => { if (socket === ws) { ready.value = false; connecting.value = false; connection.value = '实时消息服务暂不可用，可重试连接。' } }
@@ -131,6 +176,15 @@ onBeforeUnmount(() => { disposed = true; connectionGeneration++; generation++; s
             >
               ←
             </RouterLink><div><h2>{{ current?.kind === 'GROUP' ? '行程群聊' : '同行私信' }}</h2><small>会话 #{{ id }}</small></div>
+            <button
+              v-if="current?.kind === 'DIRECT' && current.peerUserId"
+              type="button"
+              class="button outline"
+              :disabled="followBusy || relationshipLoading"
+              @click="toggleFollow"
+            >
+              {{ following ? '取消关注' : '关注' }}
+            </button>
           </header><div
             v-if="current?.tripId"
             class="chat-context"
@@ -190,7 +244,7 @@ onBeforeUnmount(() => { disposed = true; connectionGeneration++; generation++; s
             >
               重新连接
             </button><p v-if="current && !current.canSend">
-              当前会话仅可阅读。
+              {{ current.readOnlyReason || '当前会话仅可阅读。' }}
             </p><p
               v-if="actionError"
               class="form-error"
