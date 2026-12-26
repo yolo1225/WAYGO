@@ -6,7 +6,7 @@ if (!Number.isInteger(port) || port < 1024 || port > 65535) throw new Error('Inv
 const baseURL = `http://127.0.0.1:${port}`
 
 export default defineConfig({
-  testMatch: ['journeys.spec.mjs', 'issue1.spec.mjs', 'issue2.spec.mjs', 'issue3.spec.mjs', 'issue4.spec.mjs', 'issue5.spec.mjs', 'design.spec.mjs'],
+  testMatch: ['journeys.spec.mjs', 'issue1.spec.mjs', 'issue2.spec.mjs', 'issue3.spec.mjs', 'issue4.spec.mjs', 'issue5.spec.mjs', 'issue6.spec.mjs', 'issue12.spec.mjs', 'design.spec.mjs'],
   outputDir: process.env.WAYGO_VERIFY_OUTPUT || 'test-results',
   workers: 1,
   use: {

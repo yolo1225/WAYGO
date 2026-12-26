@@ -93,6 +93,14 @@ public interface TripMapper {
       @Param("version") long version,
       @Param("fields") Map<String, Object> fields);
 
+  int canListMembers(@Param("tripId") long tripId, @Param("userId") long userId);
+
+  List<Map<String, Object>> listMembers(
+      @Param("tripId") long tripId,
+      @Param("userId") long userId,
+      @Param("limit") int limit,
+      @Param("offset") int offset);
+
   List<Map<String, Object>> currentMembers(@Param("tripId") long tripId);
 
   List<Map<String, Object>> pendingApplications(@Param("tripId") long tripId);
@@ -113,7 +121,30 @@ public interface TripMapper {
       @Param("eventId") long eventId,
       @Param("kind") String kind);
 
-  List<Map<String, Object>> listNotifications(@Param("userId") long userId);
+  void createContactLifecycleNotification(
+      @Param("recipientId") long recipientId,
+      @Param("tripId") long tripId,
+      @Param("eventId") long eventId,
+      @Param("kind") String kind,
+      @Param("requestId") long requestId,
+      @Param("cardId") Long cardId);
+
+  List<Map<String, Object>> listNotifications(
+      @Param("userId") long userId,
+      @Param("unreadOnly") boolean unreadOnly,
+      @Param("beforeId") Long beforeId,
+      @Param("limit") int limit);
+
+  int unreadNotificationCount(@Param("userId") long userId);
+
+  List<Map<String, Object>> notificationReadState(
+      @Param("userId") long userId, @Param("notificationId") long notificationId);
+
+  int markNotificationRead(
+      @Param("userId") long userId, @Param("notificationId") long notificationId);
+
+  int markNotificationsReadThrough(
+      @Param("userId") long userId, @Param("throughId") long throughId);
 
   List<Long> findDueTripIds(@Param("now") java.sql.Timestamp now, @Param("limit") int limit);
 

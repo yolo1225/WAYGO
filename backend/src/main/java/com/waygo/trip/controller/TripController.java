@@ -10,6 +10,7 @@ import com.waygo.trip.dto.response.TripDetailResponse;
 import com.waygo.trip.dto.response.TripDraftListResponse;
 import com.waygo.trip.dto.response.TripDraftResponse;
 import com.waygo.trip.dto.response.TripListResponse;
+import com.waygo.trip.dto.response.TripMemberListResponse;
 import com.waygo.trip.dto.response.TripMutationResponse;
 import com.waygo.trip.service.ApplicationService;
 import com.waygo.trip.service.TripService;
@@ -22,6 +23,7 @@ import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PatchMapping;
 import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.PostMapping;
+import org.springframework.web.bind.annotation.PutMapping;
 import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RestController;
@@ -85,6 +87,11 @@ public class TripController {
   @GetMapping("/trips/{id}")
   public TripDetailResponse trip(@PathVariable String id) {
     return trips.getTrip(id);
+  }
+
+  @GetMapping("/trips/{id}/members")
+  public TripMemberListResponse members(@PathVariable String id, HttpServletRequest request) {
+    return trips.listMembers(id, request);
   }
 
   @GetMapping("/me/trips")
@@ -155,7 +162,17 @@ public class TripController {
   }
 
   @GetMapping("/notifications")
-  public Map<String, Object> notifications() {
-    return Map.of("items", trips.notifications(SecurityContext.userId()));
+  public Map<String, Object> notifications(HttpServletRequest request) {
+    return trips.notifications(SecurityContext.userId(), request);
+  }
+
+  @PutMapping("/notifications/{id}/read")
+  public Map<String, Object> markNotificationRead(@PathVariable String id) {
+    return trips.markNotificationRead(id, SecurityContext.userId());
+  }
+
+  @PutMapping("/notifications/read")
+  public Map<String, Object> markNotificationsRead(@RequestBody JsonNode request) {
+    return trips.markNotificationsRead(request, SecurityContext.userId());
   }
 }

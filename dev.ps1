@@ -17,6 +17,11 @@ function Initialize-LocalSettings {
         [System.Security.Cryptography.RandomNumberGenerator]::Fill($tokenKeyBytes)
         "WAYGO_TOKEN_ENCRYPTION_KEY=$([Convert]::ToBase64String($tokenKeyBytes))" | Add-Content .env -Encoding ascii
     }
+    if (!$settings.ContainsKey('WAYGO_CONTACT_ENCRYPTION_KEY')) {
+        $contactKeyBytes = [byte[]]::new(32)
+        [System.Security.Cryptography.RandomNumberGenerator]::Fill($contactKeyBytes)
+        "WAYGO_CONTACT_ENCRYPTION_KEY=$([Convert]::ToBase64String($contactKeyBytes))" | Add-Content .env -Encoding ascii
+    }
     foreach ($setting in @{
         WAYGO_PUBLIC_URL = 'http://localhost:5173'
         WAYGO_COOKIE_SECURE = 'false'
@@ -44,6 +49,7 @@ if ($Action -eq 'backend-issue1') {
     if ($LASTEXITCODE) { exit $LASTEXITCODE }
     $localSettings = Get-Content -Raw .env | ConvertFrom-StringData
     $env:WAYGO_TOKEN_ENCRYPTION_KEY = $localSettings.WAYGO_TOKEN_ENCRYPTION_KEY
+    $env:WAYGO_CONTACT_ENCRYPTION_KEY = $localSettings.WAYGO_CONTACT_ENCRYPTION_KEY
     $env:WAYGO_DB_PORT = '3307'
     $config = docker compose -p waygo-issue1 --profile issue1 config --format json | ConvertFrom-Json
     $mysql = $config.services.mysql
@@ -63,7 +69,7 @@ if ($LASTEXITCODE) { exit $LASTEXITCODE }
 if ($Action -eq 'backend') {
     $env:MANAGEMENT_HEALTH_MAIL_ENABLED = 'false'
     $localSettings = Get-Content -Raw .env | ConvertFrom-StringData
-    foreach ($name in @('WAYGO_TOKEN_ENCRYPTION_KEY','WAYGO_PUBLIC_URL','WAYGO_COOKIE_SECURE')) {
+    foreach ($name in @('WAYGO_TOKEN_ENCRYPTION_KEY','WAYGO_CONTACT_ENCRYPTION_KEY','WAYGO_PUBLIC_URL','WAYGO_COOKIE_SECURE')) {
         Set-Item -Path "Env:$name" -Value $localSettings[$name]
     }
     $config = docker compose config --format json | ConvertFrom-Json

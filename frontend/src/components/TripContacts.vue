@@ -8,7 +8,7 @@ import FeedbackState from './FeedbackState.vue'
 const props=defineProps<{tripId:string}>()
 const session=useSessionStore()
 interface Member {userId:string;nickname?:string;role:string}
-interface Request {requestId:string;requesterId:string;recipientId:string;status:string;cards:{cardId:string;senderId:string;valid?:boolean}[]}
+interface Request {requestId:string;requesterId:string;recipientId:string;status:string;requesterDecision:string;recipientDecision:string;cards:{cardId:string;senderId:string;valid?:boolean}[]}
 const members=useCollection<Member>(()=>`/trips/${encodeURIComponent(props.tripId)}/members`)
 const requests=useCollection<Request>(()=>`/me/contact-requests?tripId=${encodeURIComponent(props.tripId)}`)
 const action=ref<{url:string;body?:object;title:string}|null>(null),busy=ref(false),error=ref(''),status=ref(''),cardKind=ref('WECHAT'),cardValue=ref(''),shareId=ref(''),revealed=ref<{kind:string;value:string}|null>(null)
@@ -18,7 +18,8 @@ function confirm(url:string,title:string,body?:object){key=crypto.randomUUID();e
 function share(){if(!cardValue.value.trim())return;confirm(`/contact-requests/${shareId.value}/cards`,'确认分享自己的联系方式？',{kind:cardKind.value,value:cardValue.value.trim(),confirmed:true})}
 async function execute(){if(!action.value||busy.value)return;busy.value=true;error.value='';try{const a=action.value;if(a.url.startsWith('/contact-cards/'))await apiClient.delete(a.url);else await apiClient.post(a.url,a.body,{headers:{'Idempotency-Key':key}});action.value=null;cardValue.value='';shareId.value='';revealed.value=null;status.value='操作已由服务端确认。';await requests.load()}catch(reason){error.value=apiError(reason,true)}finally{busy.value=false}}
 async function reveal(id:string){revealed.value=null;error.value='';try{revealed.value=(await apiClient.get(`/contact-cards/${id}`,{headers:{'Cache-Control':'no-store'}})).data}catch(reason){error.value=apiError(reason,true)}}
-const states:Record<string,string>={PENDING:'待同意',ACCEPTED:'已同意',REJECTED:'已拒绝',INVALIDATED:'已失效'}
+const states:Record<string,string>={PENDING:'待同意',ACCEPTED:'已同意',REJECTED:'已拒绝',COMPLETED:'已完成',CLOSED:'已结束',INVALID:'已失效'}
+function myDecision(item:Request){return item.requesterId===session.account?.userId?item.requesterDecision:item.recipientDecision}
 </script>
 <template>
   <details class="surface">
@@ -88,7 +89,7 @@ const states:Record<string,string>={PENDING:'待同意',ACCEPTED:'已同意',REJ
             拒绝
           </button>
         </template><button
-          v-if="item.status==='ACCEPTED' && !item.cards.some(card=>card.senderId===session.account?.userId)"
+          v-if="item.status==='ACCEPTED' && myDecision(item)==='UNDECIDED'"
           class="button outline"
           @click="shareId=item.requestId"
         >
@@ -104,13 +105,26 @@ const states:Record<string,string>={PENDING:'待同意',ACCEPTED:'已同意',REJ
           >
             撤回我的卡片
           </button><button
-            v-else-if="item.status==='ACCEPTED' && card.valid!==false"
+            v-else-if="['ACCEPTED','COMPLETED','CLOSED'].includes(item.status) && card.valid!==false"
             class="text-button"
             @click="reveal(card.cardId)"
           >
             查看对方卡片
           </button>
         </template>
+        <button
+          v-if="item.status==='ACCEPTED' && myDecision(item)==='UNDECIDED'"
+          class="text-button"
+          @click="confirm(`/contact-requests/${item.requestId}/skip-card`,'确认本次不分享联系方式？')"
+        >
+          本次不分享
+        </button><button
+          v-if="item.status==='ACCEPTED'"
+          class="text-button"
+          @click="confirm(`/contact-requests/${item.requestId}/close`,'结束本次联系方式交换？已发送的卡片仍按自身有效期处理。')"
+        >
+          结束交换
+        </button>
       </div>
     </article><button
       v-if="requests.nextCursor.value"

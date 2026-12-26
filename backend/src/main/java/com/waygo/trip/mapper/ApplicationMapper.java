@@ -24,6 +24,8 @@ public interface ApplicationMapper {
   List<Map<String, Object>> findParticipation(
       @Param("tripId") long tripId, @Param("userId") long userId);
 
+  List<Map<String, Object>> currentMembers(@Param("tripId") long tripId);
+
   List<Map<String, Object>> findRejection(
       @Param("tripId") long tripId, @Param("userId") long userId);
 
@@ -70,7 +72,7 @@ public interface ApplicationMapper {
   void notify(
       @Param("recipientId") long recipientId,
       @Param("tripId") long tripId,
-      @Param("applicationId") long applicationId,
+      @Param("applicationId") Long applicationId,
       @Param("eventId") long eventId,
       @Param("kind") String kind);
 

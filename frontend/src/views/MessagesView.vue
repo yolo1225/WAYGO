@@ -5,11 +5,12 @@ import { apiClient } from '../api/client'
 import { apiError, useCollection } from '../composables/useCollection'
 import { timeLabel } from '../api/types'
 import { useSessionStore } from '../stores/session'
+import { useNotificationStore } from '../stores/notifications'
 import FeedbackState from '../components/FeedbackState.vue'
 import TripContacts from '../components/TripContacts.vue'
 interface Conversation { conversationId: string; kind: string; peerUserId?: string; unreadCount: number; lastVisibleMessage: { text?: string } | null; canSend: boolean; remainingDirectMessages: number | null; tripId?: string; readOnlyReason?: string }
 interface Message { messageId: string; seq: string; kind: string; senderId: string; text?: string; createdAt: string; systemCode?: string }
-const route = useRoute(), session = useSessionStore()
+const route = useRoute(), session = useSessionStore(), notifications = useNotificationStore()
 const { items: conversations, loading, error, load, nextCursor } = useCollection<Conversation>(() => '/conversations')
 const id = computed(() => String(route.params.conversationId || ''))
 const current = computed(() => conversations.value.find(item => item.conversationId === id.value))
@@ -96,6 +97,7 @@ async function connect() {
       let data: Record<string, string>
       try { data = JSON.parse(event.data) } catch { return }
       if (data.type === 'session.ready') { ready.value = true; connecting.value = false; connection.value = '实时服务已连接'; void syncMessages() }
+      if (data.type === 'notifications.changed') { void notifications.refresh() }
       if (data.type === 'message.ack' && data.clientMessageId === pendingId && data.conversationId === id.value) { clearTimeout(timer); sending.value = false; if (text.value.trim() === pendingText) text.value = ''; pendingId = ''; void loadMessages(); void load() }
       if (data.type === 'error' && data.requestId === pendingRequest) { clearTimeout(timer); sending.value = false; actionError.value = data.message || '消息发送失败，请重试。' }
       if (data.type === 'conversation.changed') { void syncMessages(!data.conversationId) }

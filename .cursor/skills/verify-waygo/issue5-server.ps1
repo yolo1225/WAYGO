@@ -10,10 +10,19 @@ if (!$env:WAYGO_ISSUE5_CONTROL_TOKEN -or $env:WAYGO_ISSUE5_CONTROL_TOKEN.Length 
 if ($Port -eq $ControlPort) { throw 'Application and clock control ports must differ.' }
 $originalPath = $env:Path
 $originalControlPort = $env:WAYGO_ISSUE5_CONTROL_PORT
+$originalTokenKey = $env:WAYGO_TOKEN_ENCRYPTION_KEY
+$originalContactKey = $env:WAYGO_CONTACT_ENCRYPTION_KEY
 Push-Location $repo
 try {
     $env:Path = $env:Path -replace '\p{Cf}', ''
     $env:WAYGO_ISSUE5_CONTROL_PORT = [string]$ControlPort
+    # Keys belong to this disposable test stack; never persist or print them.
+    if (!$env:WAYGO_TOKEN_ENCRYPTION_KEY) {
+        $env:WAYGO_TOKEN_ENCRYPTION_KEY = [Convert]::ToBase64String([Security.Cryptography.RandomNumberGenerator]::GetBytes(32))
+    }
+    if (!$env:WAYGO_CONTACT_ENCRYPTION_KEY) {
+        $env:WAYGO_CONTACT_ENCRYPTION_KEY = [Convert]::ToBase64String([Security.Cryptography.RandomNumberGenerator]::GetBytes(32))
+    }
     $classpathFile = Join-Path $repo 'backend/target/issue5-test-classpath.txt'
     & mvn -B -pl backend -DskipTests test-compile dependency:build-classpath "-Dmdep.outputFile=$classpathFile" -DincludeScope=test
     if ($LASTEXITCODE) { throw 'Issue 5 test-classpath compilation failed.' }
@@ -36,5 +45,7 @@ try {
 } finally {
     $env:Path = $originalPath
     $env:WAYGO_ISSUE5_CONTROL_PORT = $originalControlPort
+    $env:WAYGO_TOKEN_ENCRYPTION_KEY = $originalTokenKey
+    $env:WAYGO_CONTACT_ENCRYPTION_KEY = $originalContactKey
     Pop-Location
 }

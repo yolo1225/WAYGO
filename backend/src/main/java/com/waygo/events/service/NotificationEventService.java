@@ -10,4 +10,6 @@ public interface NotificationEventService {
   void notifyMembers(List<Map<String, Object>> members, long tripId, long eventId, String kind);
 
   void notifyUser(long userId, long tripId, long eventId, String kind);
+
+  void notifyContact(long userId, long tripId, long requestId, Long cardId, String kind);
 }

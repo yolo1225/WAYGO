@@ -1,6 +1,7 @@
 package com.waygo.chat.config;
 
 import com.waygo.chat.service.ConversationService;
+import java.util.List;
 import java.util.Map;
 import java.util.Set;
 import java.util.concurrent.ConcurrentHashMap;
@@ -28,6 +29,22 @@ final class ChatWebSocketHandler extends TextWebSocketHandler {
         try {
           synchronized (peer) {
             peer.sendMessage(new TextMessage("{\"type\":\"conversation.changed\"}"));
+          }
+        } catch (java.io.IOException failure) {
+          SESSIONS.remove(peer);
+        }
+      }
+    }
+  }
+
+  static void notificationsChanged(List<Long> recipients) {
+    Set<Long> recipientSet = Set.copyOf(recipients);
+    for (WebSocketSession peer : SESSIONS) {
+      Object id = peer.getAttributes().get("userId");
+      if (peer.isOpen() && id instanceof Number n && recipientSet.contains(n.longValue())) {
+        try {
+          synchronized (peer) {
+            peer.sendMessage(new TextMessage("{\"type\":\"notifications.changed\"}"));
           }
         } catch (java.io.IOException failure) {
           SESSIONS.remove(peer);

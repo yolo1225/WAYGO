@@ -35,6 +35,7 @@
   </select>
   <select id="findCurrent" resultType="map">SELECT application_id FROM current_application WHERE trip_id=#{tripId} AND user_id=#{userId}</select>
   <select id="findParticipation" resultType="map">SELECT participation_id FROM current_participation WHERE trip_id=#{tripId} AND user_id=#{userId}</select>
+  <select id="currentMembers" resultType="map">SELECT user_id AS userId FROM current_participation WHERE trip_id=#{tripId} ORDER BY user_id</select>
   <select id="findRejection" resultType="map">SELECT application_id FROM application_rejection WHERE trip_id=#{tripId} AND user_id=#{userId}</select>
   <select id="blocked" resultType="boolean">SELECT EXISTS(SELECT 1 FROM user_block WHERE (actor_id=#{one} AND target_id=#{two}) OR (actor_id=#{two} AND target_id=#{one}))</select>
   <select id="findIdempotency" resultType="map">SELECT request_digest AS digest,http_status AS httpStatus,CAST(result_summary AS CHAR) AS summary FROM request_idempotency WHERE user_id=#{userId} AND route_key=#{route} AND idempotency_key=#{key} AND expires_at&gt;UTC_TIMESTAMP(3) FOR UPDATE</select>

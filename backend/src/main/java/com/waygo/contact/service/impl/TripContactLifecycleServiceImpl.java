@@ -14,9 +14,11 @@ public class TripContactLifecycleServiceImpl implements TripContactLifecycleServ
 
   public void invalidate(long tripId, int reason) {
     mapper.invalidateContacts(tripId, reason);
+    mapper.invalidateRequestsForTrip(tripId);
   }
 
   public void invalidateParticipation(long participationId) {
     mapper.invalidateParticipation(participationId);
+    mapper.invalidateRequestsForParticipation(participationId);
   }
 }

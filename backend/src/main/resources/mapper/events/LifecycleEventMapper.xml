@@ -4,4 +4,5 @@
 <insert id="createLifecycleEvent">INSERT INTO outbox_event(event_type,aggregate_id,status,next_attempt_at,created_at) VALUES(#{type},#{aggregateId},1,UTC_TIMESTAMP(3),UTC_TIMESTAMP(3))</insert>
 <select id="lastInsertedId" resultType="long">SELECT LAST_INSERT_ID()</select>
 <insert id="createLifecycleNotification">INSERT INTO notification(recipient_id,event_id,kind,trip_id,created_at) VALUES(#{recipientId},#{eventId},#{kind},#{tripId},UTC_TIMESTAMP(3))</insert>
+<insert id="createContactNotification">INSERT INTO notification(recipient_id,event_id,kind,trip_id,contact_request_id,contact_card_id,created_at) VALUES(#{recipientId},#{eventId},#{kind},#{tripId},#{requestId},#{cardId},UTC_TIMESTAMP(3))</insert>
 </mapper>

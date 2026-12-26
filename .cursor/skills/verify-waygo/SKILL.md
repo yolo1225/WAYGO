@@ -53,7 +53,7 @@ $env:WAYGO_ISSUE5_CONTROL_TOKEN = '<本轮至少24字符的随机字符串>'
 & ./.cursor/skills/verify-waygo/issue5-server.ps1
 ~~~
 
-该脚本只编译测试源码并准备测试类路径，然后启动测试专用入口及临时 MySQL Testcontainers，不执行业务测试。API 默认监听 `127.0.0.1:18080`，时钟管理监听 `127.0.0.1:18085`。数据库凭据来自本次容器，避免复用开发库。启动后可在终端 B 检查就绪，设置相同控制令牌，再调用 runner。
+该脚本只编译测试源码并准备测试类路径，然后启动测试专用入口及临时 MySQL Testcontainers，不执行业务测试。缺少 `WAYGO_TOKEN_ENCRYPTION_KEY` 或 `WAYGO_CONTACT_ENCRYPTION_KEY` 时，脚本分别生成独立的随机 32 字节 Base64 密钥，仅供本次测试进程使用，不写入文件或日志；已有环境配置优先，退出后恢复原值。Issue #6 和 #12 共用此配置，无需手动补密钥。API 默认监听 `127.0.0.1:18080`，时钟管理监听 `127.0.0.1:18085`。数据库凭据来自本次容器，避免复用开发库。启动后可在终端 B 检查就绪，设置相同控制令牌，再调用 runner。
 
 ~~~powershell
 $env:WAYGO_ISSUE5_CONTROL_TOKEN = '<与终端A相同的值>'
@@ -94,6 +94,8 @@ API 就绪应为 UP，随后 fixture 校验时钟端点的 `environment=issue5-t
 | issue3 | 申请、审核、历史和并发名额 / 时间冲突 | 隔离 API，随机账号 |
 | issue4 | 暂停、恢复、编辑、取消、退出和历史通知 | 隔离 API，随机账号；自动过期边界由独立后端测试覆盖 |
 | issue5 | #8 关注额度、#9 同步未读、#10 群聊资格与生命周期，共 8 个浏览器场景 | 专用测试类路径 API、临时 MySQL、控制令牌和服务端可控 Clock，准备步骤见上 |
+| issue6 | #11 通知筛选、单条已读、批量已读和持久化 | 专用 `WAYGO_ISSUE6_API`，使用隔离 API；共享账号夹具控制环境按 Issue 5 准备步骤启动 |
+| issue12 | #12 请求同意/拒绝、单向分享、撤回、过期与无权读取 | 专用 `WAYGO_ISSUE12_API`，使用隔离 API；共享账号夹具控制环境按 Issue 5 准备步骤启动 |
 | design | 320 / 390 / 768 / 1440px 响应式视觉检查 | 使用请求拦截数据，本地手动执行，不证明真实后端行为 |
 
 all 不包含 Issue #1–#5 或 design。各 Issue 场景有自己的数据和断言，不保证每条都执行 Doctor。需要入口排查时单独运行 Doctor。

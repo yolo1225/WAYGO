@@ -66,6 +66,10 @@ public abstract class Issue5IntegrationSupport {
                       + "serverTimezone=UTC",
                   "--spring.datasource.username=" + database.getUsername(),
                   "--spring.datasource.password=" + database.getPassword(),
+                  "--waygo.token-encryption-key="
+                      + java.util.Base64.getEncoder().encodeToString(new byte[32]),
+                  "--waygo.contact-encryption-key="
+                      + java.util.Base64.getEncoder().encodeToString(new byte[32]),
                   "--waygo.cookie-secure=false",
                   "--server.servlet.session.cookie.secure=false",
                   "--waygo.public-url=" + ORIGIN,
@@ -204,7 +208,7 @@ public abstract class Issue5IntegrationSupport {
 
   protected record Trip(String id, Instant end) {}
 
-  protected record Reply(int status, JsonNode body) {
+  protected record Reply(int status, JsonNode body, Map<String, List<String>> headers) {
     public JsonNode expect(int expected) {
       assertThat(status).as("HTTP response: %s", body).isEqualTo(expected);
       return body;
@@ -212,6 +216,14 @@ public abstract class Issue5IntegrationSupport {
 
     public void error(int expected, String code) {
       assertThat(expect(expected).path("code").asText()).isEqualTo(code);
+    }
+
+    public String header(String name) {
+      return headers.entrySet().stream()
+          .filter(entry -> entry.getKey().equalsIgnoreCase(name))
+          .flatMap(entry -> entry.getValue().stream())
+          .findFirst()
+          .orElse("");
     }
   }
 
@@ -257,7 +269,8 @@ public abstract class Issue5IntegrationSupport {
               HttpResponse.BodyHandlers.ofString());
       return new Reply(
           response.statusCode(),
-          response.body().isBlank() ? JSON.nullNode() : JSON.readTree(response.body()));
+          response.body().isBlank() ? JSON.nullNode() : JSON.readTree(response.body()),
+          response.headers().map());
     }
 
     public Wire socket() throws Exception {

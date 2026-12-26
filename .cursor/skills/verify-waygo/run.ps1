@@ -1,4 +1,4 @@
-param([ValidateSet('doctor','login feedback','registration navigation','protected navigation','issue1','issue2','issue3','issue3-entry','issue4','issue5','design','all')][string]$Journey = 'all')
+param([ValidateSet('doctor','login feedback','registration navigation','protected navigation','issue1','issue2','issue3','issue3-entry','issue4','issue5','issue6','issue12','design','all')][string]$Journey = 'all')
 $ErrorActionPreference = 'Stop'
 $repo = (Resolve-Path (Join-Path $PSScriptRoot '../../..')).Path
 $env:WAYGO_VERIFY_OUTPUT = Join-Path $repo "target/waygo-verification/$([guid]::NewGuid())"
@@ -12,10 +12,10 @@ if ($env:OS -eq 'Windows_NT') {
 }
 $testArgs = @('test', '--config', $config)
 if ($Journey -eq 'design' -and $env:WAYGO_UPDATE_SNAPSHOTS -eq '1') { $testArgs += @('--update-snapshots', 'all') }
-if ($Journey -in @('issue1','issue2','issue3','issue3-entry','issue4','issue5')) {
-    $targetVariable = if ($Journey -eq 'issue1') { 'WAYGO_ISSUE1_API' } elseif ($Journey -eq 'issue2') { 'WAYGO_ISSUE2_API' } elseif ($Journey -eq 'issue3' -or $Journey -eq 'issue3-entry') { 'WAYGO_ISSUE3_API' } elseif ($Journey -eq 'issue5') { 'WAYGO_ISSUE5_API' } else { 'WAYGO_ISSUE4_API' }
+if ($Journey -in @('issue1','issue2','issue3','issue3-entry','issue4','issue5','issue6','issue12')) {
+    $targetVariable = if ($Journey -eq 'issue1') { 'WAYGO_ISSUE1_API' } elseif ($Journey -eq 'issue2') { 'WAYGO_ISSUE2_API' } elseif ($Journey -eq 'issue3' -or $Journey -eq 'issue3-entry') { 'WAYGO_ISSUE3_API' } elseif ($Journey -eq 'issue5') { 'WAYGO_ISSUE5_API' } elseif ($Journey -eq 'issue6') { 'WAYGO_ISSUE6_API' } elseif ($Journey -eq 'issue12') { 'WAYGO_ISSUE12_API' } else { 'WAYGO_ISSUE4_API' }
     $target = [Environment]::GetEnvironmentVariable($targetVariable)
-    if (!$target) { $target = if ($Journey -eq 'issue5') { 'http://127.0.0.1:18080' } else { 'http://localhost:8080' } }
+    if (!$target) { $target = if ($Journey -in @('issue5','issue6','issue12')) { 'http://127.0.0.1:18080' } else { 'http://localhost:8080' } }
     $uri = [uri]$target
     if (!$uri.IsAbsoluteUri -or $uri.Scheme -notin @('http', 'https') -or
         $uri.Host -notin @('localhost', '127.0.0.1', '[::1]') -or

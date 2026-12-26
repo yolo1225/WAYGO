@@ -34,6 +34,8 @@ waygo:
   public-url: ${WAYGO_PUBLIC_URL:http://localhost:5173}
   cookie-secure: ${WAYGO_COOKIE_SECURE:true}
   token-encryption-key: ${WAYGO_TOKEN_ENCRYPTION_KEY:}
+  contact-encryption-key: ${WAYGO_CONTACT_ENCRYPTION_KEY:}
+  contact-key-version: ${WAYGO_CONTACT_KEY_VERSION:v1}
   avatar-directory: ${WAYGO_AVATAR_DIRECTORY:.data/avatars}
   reset-request-limit: ${WAYGO_RESET_REQUEST_LIMIT:5}
   trip:

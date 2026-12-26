@@ -5,14 +5,18 @@ import com.waygo.trip.dto.response.TripDetailResponse;
 import com.waygo.trip.dto.response.TripDraftListResponse;
 import com.waygo.trip.dto.response.TripDraftResponse;
 import com.waygo.trip.dto.response.TripListResponse;
+import com.waygo.trip.dto.response.TripMemberListResponse;
 import com.waygo.trip.dto.response.TripMutationResponse;
 import jakarta.servlet.http.HttpServletRequest;
-import java.util.List;
 import java.util.Map;
 import tools.jackson.databind.JsonNode;
 
 public interface TripService {
-  List<Map<String, Object>> notifications(long userId);
+  Map<String, Object> notifications(long userId, HttpServletRequest request);
+
+  Map<String, Object> markNotificationRead(String id, long userId);
+
+  Map<String, Object> markNotificationsRead(JsonNode request, long userId);
 
   TripDraftResponse createDraft(JsonNode fields);
 
@@ -31,6 +35,8 @@ public interface TripService {
   TripListResponse listTrips(HttpServletRequest request);
 
   TripDetailResponse getTrip(String id);
+
+  TripMemberListResponse listMembers(String id, HttpServletRequest request);
 
   MyTripsResponse listMyTrips(HttpServletRequest request);
 

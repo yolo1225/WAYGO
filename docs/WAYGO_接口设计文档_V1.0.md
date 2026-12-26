@@ -36,7 +36,7 @@
 | TripInput | origin、destination 各选一种形式：`{"placeId":"9"}` 或 `{"text":"校南门"}`（1–120 字）。timeMode 为 EXACT/WINDOW/ARRIVE_BY；departureStart、departureEnd 必填，精确模式相等，范围严格递增；仅 ARRIVE_BY 必须另给 arrivalDeadline ≥ departureEnd。日期从窗口起点推导。travelMode 为 TAXI/HAS_CAR/EITHER；desiredCompanions 为正整数，仅 HAS_CAR 要求正整数 passengerSeats；notes、costNotes 可空，上限 1000、500 字。 |
 | Trip 输出 | 起终点含 placeId（可空）及发布时的 text；行程摘要含 tripId、发布者公开摘要、出发窗口、方式、余位。详情增补输入字段、version、status（ACTIVE/CANCELLED/EXPIRED）、paused、capacity、confirmedCount、updatedAt 及本人可访问的 groupConversationId。capacity 在已有车时取人数与座位数较小值；confirmedCount 只计当前加入者。 |
 | Application / Participation | applicationId 与 participationId 分属申请和当次同行。申请状态 PENDING/ACCEPTED/REJECTED/WITHDRAWN/TERMINATED，closeReason 可为 USER_WITHDRAWAL/TIME_CONFLICT/BLOCKED/CANCELLED/EXPIRED 或 null。参与结束原因 LEFT/CANCELLED/EXPIRED。退出后保留曾被接受的申请，重入分配新 participationId。 |
-| Contact / Report | 交换状态 PENDING/ACCEPTED/REJECTED/INVALIDATED。卡片类型 WECHAT/PHONE。举报目标 USER/TRIP/MESSAGE/FEEDBACK；案件状态 PENDING/PROCESSING/CLOSED。举报人仅接收案件编号、目标类别、公开状态、时间及可公开结果。 |
+| Contact / Report | 交换状态 PENDING/ACCEPTED/REJECTED/COMPLETED/CLOSED/INVALIDATED；参与方决定 UNDECIDED/SHARED/SKIPPED。卡片类型 WECHAT/PHONE。举报目标 USER/TRIP/MESSAGE/FEEDBACK；案件状态 PENDING/PROCESSING/CLOSED。举报人仅接收案件编号、目标类别、公开状态、时间及可公开结果。 |
 
 ## 3. 账号、资料与关系
 
@@ -718,7 +718,7 @@ kind 为 DIRECT/GROUP，按本人最后可见活动倒序；群摘要另含 trip
 {"requestId":"601","tripId":"101","requesterId":"11","recipientId":"12","status":"PENDING"}
 ```
 
-绑定双方当次参与。一个行程与用户对同时最多一个待处理或已同意请求。重复活动请求 STATE_CHANGED，行程过期 TRIP_EXPIRED，拉黑 NOT_FOUND。
+绑定双方当次参与。一个行程与用户对同时最多一个待处理或已同意且未完成请求。重复活动请求 STATE_CHANGED，行程过期 TRIP_EXPIRED，拉黑 NOT_FOUND。已拒绝、已完成、已结束或已失效的请求不阻止重新发起。
 
 ### `GET /me/contact-requests`
 
@@ -729,7 +729,7 @@ kind 为 DIRECT/GROUP，按本人最后可见活动倒序；群摘要另含 trip
 响应示例：`200`
 
 ```json
-{"items":[{"requestId":"601","tripId":"101","requesterId":"11","recipientId":"12","status":"PENDING","cards":[]}],"nextCursor":null}
+{"items":[{"requestId":"601","tripId":"101","requesterId":"11","recipientId":"12","status":"PENDING","requesterDecision":"UNDECIDED","recipientDecision":"UNDECIDED","cards":[]}],"nextCursor":null}
 ```
 
 仅交换双方可见。cards 为已分享卡片的 cardId、senderId 与有效状态列表，号码仅由定向读取接口返回。
@@ -746,7 +746,7 @@ kind 为 DIRECT/GROUP，按本人最后可见活动倒序；群摘要另含 trip
 {"requestId":"601","tripId":"101","requesterId":"11","recipientId":"12","status":"ACCEPTED"}
 ```
 
-只允许处理 PENDING；过期、旧参与或已处理返回 TRIP_EXPIRED 或 STATE_CHANGED。同意后仍需每人主动选择并发送自己的卡片。
+只允许处理 PENDING；过期、旧参与或已处理返回 TRIP_EXPIRED 或 STATE_CHANGED。同意后仍需双方各自主动选择分享或明确选择不分享。双方各自最多发送一张卡片。
 
 ### `POST /contact-requests/{id}/reject`
 
@@ -760,7 +760,17 @@ kind 为 DIRECT/GROUP，按本人最后可见活动倒序；群摘要另含 trip
 {"requestId":"601","tripId":"101","requesterId":"11","recipientId":"12","status":"REJECTED"}
 ```
 
-只允许处理 PENDING；过期、旧参与或已处理返回 TRIP_EXPIRED 或 STATE_CHANGED。同意后仍需每人主动选择并发送自己的卡片。
+只允许处理 PENDING；过期、旧参与或已处理返回 TRIP_EXPIRED 或 STATE_CHANGED。拒绝不会展示联系方式。
+
+### `POST /contact-requests/{id}/skip-card`
+
+基线 · 已同意请求的一方 · K。明确选择本次不分享自己的联系方式。重复调用幂等；已选择分享、请求已结束或已完成后返回 STATE_CHANGED。向另一方发送不含联系方式值的 CONTACT_CARD_SKIPPED 通知。双方均已作出“分享”或“不分享”决定后，请求自动变为 COMPLETED，并向双方发送 CONTACT_REQUEST_COMPLETED 通知。
+
+请求示例：`POST /contact-requests/601/skip-card`，无请求体。响应 `200`，返回更新后的请求状态和双方决定。
+
+### `POST /contact-requests/{id}/close`
+
+补充 · 已同意请求的任一方 · K。结束尚未完成的交换请求。重复调用幂等。结束后禁止新增卡片，已有卡片仍按独立卡片规则有效或失效。接收方收到状态通知。已拒绝、已完成或已失效请求返回 STATE_CHANGED。
 
 ### `POST /contact-requests/{id}/cards`
 
@@ -778,7 +788,7 @@ kind 为 DIRECT/GROUP，按本人最后可见活动倒序；群摘要另含 trip
 {"cardId":"602","senderId":"11","recipientId":"12","kind":"WECHAT"}
 ```
 
-每项已同意请求每人最多分享一张；超出返回 STATE_CHANGED。幂等重放、消息和通知均不含 value。
+每项已同意请求每人最多分享一张；超出或该方已选择不分享时返回 STATE_CHANGED。发送成功即将该方决定记为 SHARED；双方均已作出决定后请求自动变为 COMPLETED。幂等重放、消息和通知均不含 value。
 
 ### `GET /contact-cards/{id}`
 
@@ -792,7 +802,7 @@ kind 为 DIRECT/GROUP，按本人最后可见活动倒序；群摘要另含 trip
 {"cardId":"602","kind":"WECHAT","value":"example_only"}
 ```
 
-逐次校验双方原参与、行程、拉黑、卡片撤回及密文存在；无权或失效统一 NOT_FOUND。响应 no-store。
+逐次校验指定接收者、双方原参与、行程、拉黑、卡片撤回及密文存在；请求处于 ACCEPTED、COMPLETED 或 CLOSED 时可继续读取未失效卡片，无权或失效统一 NOT_FOUND。响应 no-store。
 
 ### `DELETE /contact-cards/{id}`
 
@@ -815,10 +825,10 @@ kind 为 DIRECT/GROUP，按本人最后可见活动倒序；群摘要另含 trip
 响应示例：`200`
 
 ```json
-{"items":[{"notificationId":"501","kind":"APPLICATION_ACCEPTED","tripId":"101","applicationId":"201","reportId":null,"createdAt":"2027-01-07T03:00:00Z","readAt":null}],"nextCursor":null,"unreadCount":1}
+{"items":[{"notificationId":"501","kind":"APPLICATION_ACCEPTED","tripId":"101","applicationId":"201","reportId":null,"contactRequestId":null,"contactCardId":null,"createdAt":"2027-01-07T03:00:00Z","readAt":null}],"nextCursor":null,"unreadCount":1}
 ```
 
-按 ID 倒序；unreadCount 为本人未读总数。kind 可取 APPLICATION_NEW/ACCEPTED/REJECTED/WITHDRAWN（均带 APPLICATION_ 前缀）、MEMBER_JOINED、MEMBER_LEFT、TRIP_UPDATED、TRIP_CANCELLED、TRIP_EXPIRED、REPORT_UPDATED。举报通知关联 reportId，tripId 可空；必要行程通知在拉黑后仍可送达。
+按 ID 倒序；unreadCount 为本人未读总数。kind 可取 APPLICATION_NEW/ACCEPTED/REJECTED/WITHDRAWN（均带 APPLICATION_ 前缀）、MEMBER_JOINED、MEMBER_LEFT、TRIP_UPDATED、TRIP_CANCELLED、TRIP_EXPIRED、CONTACT_REQUEST_CREATED/ACCEPTED/REJECTED/CLOSED/COMPLETED、CONTACT_CARD_SHARED/WITHDRAWN/SKIPPED、REPORT_UPDATED。联系方式通知关联 contactRequestId 或 contactCardId，并可带 tripId；通知不含联系方式值、消息正文或预览。举报通知关联 reportId，tripId 可空；必要行程通知在拉黑后仍可送达。联系方式请求创建通知发给接收方；接受/拒绝通知发给发起方；结束和完成通知发给另一方或双方；分享/撤回通知发给卡片接收方；不分享通知发给另一方。
 
 ### `PUT /notifications/{id}/read`
 

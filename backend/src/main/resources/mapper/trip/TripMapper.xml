@@ -205,8 +205,40 @@
   <delete id="removeTripCurrentParticipations">DELETE FROM current_participation WHERE trip_id=#{tripId}</delete>
   <insert id="createLifecycleEvent">INSERT INTO outbox_event(event_type,aggregate_id,status,next_attempt_at,created_at) VALUES(#{type},#{aggregateId},1,UTC_TIMESTAMP(3),UTC_TIMESTAMP(3))</insert>
   <insert id="createLifecycleNotification">INSERT INTO notification(recipient_id,event_id,kind,trip_id,created_at) VALUES(#{recipientId},#{eventId},#{kind},#{tripId},UTC_TIMESTAMP(3))</insert>
-  <select id="listNotifications" resultType="map">SELECT id,kind,trip_id AS tripId,application_id AS applicationId,created_at AS createdAt FROM notification WHERE recipient_id=#{userId} ORDER BY id DESC LIMIT 100</select>
+  <insert id="createContactLifecycleNotification">INSERT INTO notification(recipient_id,event_id,kind,trip_id,contact_request_id,contact_card_id,created_at) VALUES(#{recipientId},#{eventId},#{kind},#{tripId},#{requestId},#{cardId},UTC_TIMESTAMP(3))</insert>
+  <select id="listNotifications" resultType="map">
+    SELECT CAST(id AS CHAR) AS notificationId,kind,CAST(trip_id AS CHAR) AS tripId,
+      CAST(application_id AS CHAR) AS applicationId,CAST(report_id AS CHAR) AS reportId,
+      CAST(contact_request_id AS CHAR) AS contactRequestId,CAST(contact_card_id AS CHAR) AS contactCardId,
+      created_at AS createdAt,read_at AS readAt
+    FROM notification
+    WHERE recipient_id=#{userId}
+      AND (#{beforeId} IS NULL OR id&lt;#{beforeId})
+      AND (#{unreadOnly}=FALSE OR read_at IS NULL)
+    ORDER BY id DESC LIMIT #{limit}
+  </select>
+  <select id="unreadNotificationCount" resultType="int">SELECT COUNT(*) FROM notification WHERE recipient_id=#{userId} AND read_at IS NULL</select>
+  <select id="notificationReadState" resultType="map">SELECT CAST(id AS CHAR) AS notificationId,read_at AS readAt FROM notification WHERE recipient_id=#{userId} AND id=#{notificationId}</select>
+  <update id="markNotificationRead">UPDATE notification SET read_at=COALESCE(read_at,UTC_TIMESTAMP(3)) WHERE recipient_id=#{userId} AND id=#{notificationId}</update>
+  <update id="markNotificationsReadThrough">UPDATE notification SET read_at=UTC_TIMESTAMP(3) WHERE recipient_id=#{userId} AND id&lt;=#{throughId} AND read_at IS NULL</update>
   <select id="findDueTripIds" resultType="long">SELECT id FROM trip WHERE status=1 AND departure_end&lt;=#{now} ORDER BY departure_end,id LIMIT #{limit}</select>
   <update id="expireTrip">UPDATE trip SET status=3,paused=0,ended_at=UTC_TIMESTAMP(3),version=version+1,updated_at=UTC_TIMESTAMP(3) WHERE id=#{tripId} AND status=1 AND departure_end&lt;=#{now}</update>
   <update id="invalidateContacts">UPDATE contact_card cc JOIN contact_request cr ON cr.id=cc.request_id SET cc.invalidated_at=UTC_TIMESTAMP(3),cc.invalid_reason=#{reason} WHERE cr.trip_id=#{tripId} AND cc.invalidated_at IS NULL</update>
+  <select id="canListMembers" resultType="int">
+    SELECT EXISTS(SELECT 1 FROM trip t WHERE t.id=#{tripId} AND
+      (t.owner_id=#{userId} OR EXISTS(SELECT 1 FROM current_participation cp
+        JOIN trip_participation p ON p.id=cp.participation_id
+        WHERE cp.trip_id=t.id AND cp.user_id=#{userId} AND p.ended_at IS NULL)))
+  </select>
+  <select id="listMembers" resultType="map">
+    SELECT CAST(p.id AS CHAR) AS participationId,CAST(p.user_id AS CHAR) AS userId,
+      CASE WHEN p.kind=1 THEN 'OWNER' ELSE 'MEMBER' END AS role,
+      CASE WHEN EXISTS(SELECT 1 FROM user_block b WHERE
+        (b.actor_id=#{userId} AND b.target_id=p.user_id) OR
+        (b.target_id=#{userId} AND b.actor_id=p.user_id)) THEN NULL ELSE up.nickname END AS nickname
+    FROM current_participation cp JOIN trip_participation p ON p.id=cp.participation_id
+    LEFT JOIN user_profile up ON up.user_id=p.user_id
+    WHERE cp.trip_id=#{tripId} AND p.ended_at IS NULL
+    ORDER BY p.id LIMIT #{limit} OFFSET #{offset}
+  </select>
 </mapper>

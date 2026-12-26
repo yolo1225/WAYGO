@@ -24,6 +24,11 @@ public class ChatWebSocketConfiguration implements WebSocketConfigurer {
     for (Long user : event.users()) ChatWebSocketHandler.relationshipChanged(user, user);
   }
 
+  @org.springframework.transaction.event.TransactionalEventListener
+  public void notificationsChanged(com.waygo.events.dto.NotificationChanged event) {
+    ChatWebSocketHandler.notificationsChanged(event.recipients());
+  }
+
   private final ConversationService conversations;
   private final AuthService auth;
   private final String publicOrigin;

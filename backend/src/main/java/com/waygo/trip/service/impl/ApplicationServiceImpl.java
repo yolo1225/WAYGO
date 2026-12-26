@@ -1,5 +1,6 @@
 package com.waygo.trip.service.impl;
 
+import com.waygo.events.dto.NotificationChanged;
 import com.waygo.platform.exception.ApiError;
 import com.waygo.platform.exception.ApiStatus;
 import com.waygo.platform.security.SecurityContext;
@@ -23,6 +24,7 @@ import java.time.ZoneOffset;
 import java.util.Base64;
 import java.util.List;
 import java.util.Map;
+import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 import tools.jackson.databind.ObjectMapper;
@@ -53,18 +55,21 @@ public class ApplicationServiceImpl implements ApplicationService {
   private final java.time.Clock clock;
   private final com.waygo.chat.service.TripChatLifecycleService chat;
   private final com.waygo.contact.service.TripContactLifecycleService contacts;
+  private final ApplicationEventPublisher eventPublisher;
 
   public ApplicationServiceImpl(
       ApplicationMapper mapper,
       ObjectMapper json,
       com.waygo.chat.service.TripChatLifecycleService chat,
       com.waygo.contact.service.TripContactLifecycleService contacts,
-      java.time.Clock clock) {
+      java.time.Clock clock,
+      ApplicationEventPublisher eventPublisher) {
     this.mapper = mapper;
     this.json = json;
     this.clock = clock;
     this.chat = chat;
     this.contacts = contacts;
+    this.eventPublisher = eventPublisher;
   }
 
   @Transactional(isolation = org.springframework.transaction.annotation.Isolation.READ_COMMITTED)
@@ -100,7 +105,7 @@ public class ApplicationServiceImpl implements ApplicationService {
     if (created != 1) throw state("申请未能创建");
     long applicationId = mapper.lastInsertedId();
     mapper.pointCurrent(tripId, userId, applicationId);
-    emit(ownerId, tripId, applicationId, "APPLICATION_SUBMITTED", "APPLICATION_SUBMITTED");
+    emit(ownerId, tripId, applicationId, "APPLICATION_SUBMITTED", "APPLICATION_NEW");
     Map<String, Object> row = application(applicationId);
     ApplicationResponse result = response(row);
     complete(userId, route, key, HTTP_CREATED, result);
@@ -179,8 +184,8 @@ public class ApplicationServiceImpl implements ApplicationService {
     contacts.invalidateParticipation(participationId);
     mapper.createLifecycleEvent("MEMBER_LEFT", participationId);
     long eventId = mapper.lastInsertedId();
-    mapper.createLifecycleNotification(ownerId, tripId, eventId, "MEMBER_LEFT");
-    mapper.createLifecycleNotification(userId, tripId, eventId, "MEMBER_LEFT");
+    notify(ownerId, tripId, null, eventId, "MEMBER_LEFT");
+    notify(userId, tripId, null, eventId, "MEMBER_LEFT");
     ParticipationLeaveResponse result =
         new ParticipationLeaveResponse(
             Long.toString(participationId), Long.toString(tripId), "LEFT");
@@ -249,6 +254,7 @@ public class ApplicationServiceImpl implements ApplicationService {
       long participationId = mapper.lastInsertedId();
       mapper.pointParticipation(tripId, applicant, participationId);
       groupConversationId = chat.synchronizeMembers(tripId).groupConversationId();
+      notifyMembersJoined(tripId, applicationId, participationId);
       emit(applicant, tripId, applicationId, "APPLICATION_ACCEPTED", "APPLICATION_ACCEPTED");
       for (Map<String, Object> pending : mapper.conflictingApplications(applicant, tripId)) {
         long id = number(pending, "applicationId");
@@ -296,7 +302,20 @@ public class ApplicationServiceImpl implements ApplicationService {
   private void emit(
       long recipient, long tripId, long applicationId, String eventType, String notificationKind) {
     mapper.createEvent(eventType, applicationId);
-    mapper.notify(recipient, tripId, applicationId, mapper.lastInsertedId(), notificationKind);
+    notify(recipient, tripId, applicationId, mapper.lastInsertedId(), notificationKind);
+  }
+
+  private void notifyMembersJoined(long tripId, long applicationId, long participationId) {
+    mapper.createEvent("MEMBER_JOINED", participationId);
+    long eventId = mapper.lastInsertedId();
+    for (Map<String, Object> member : mapper.currentMembers(tripId))
+      notify(number(member, "userId"), tripId, applicationId, eventId, "MEMBER_JOINED");
+  }
+
+  private void notify(
+      long recipient, long tripId, Long applicationId, long eventId, String notificationKind) {
+    mapper.notify(recipient, tripId, applicationId, eventId, notificationKind);
+    eventPublisher.publishEvent(new NotificationChanged(List.of(recipient)));
   }
 
   private void lockSchedules(long firstId, long secondId) {

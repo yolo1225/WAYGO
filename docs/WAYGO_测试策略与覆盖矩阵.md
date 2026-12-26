@@ -9,6 +9,7 @@
 | #3 申请与审核 | E3 审核与并发 | 角色校验、审核竞争和事务回滚 | #4 名额、#10 建群 |
 | #4 行程生命周期 | U1/U2、I1/I2、E4 | 编辑与退出边界、取消和审核竞争 | #3 历史、#10 群资格 |
 | #5 关注与聊天 | 撤权协作单测、3 个集成类、E5 | #8 额度、#9 重试和读位、#10 群权限的独立单测 | #1 会话、#3 接受申请、#4 退出和结束 |
+| #6 联系方式与通知 | #11 通知中心、#12 联系方式交换与状态通知 | 通知收件人和关联对象、交换结束/完成状态、卡片读写与失效并发 | #3 申请、#4 行程生命周期、#5 会话与消息 |
 
 需求依据见 [PRD 第 9 节](WAYGO_产品需求文档_PRD_V1.0_确认版.md)、[接口设计](WAYGO_接口设计文档_V1.0.md) 和 [数据库设计](WAYGO_数据库设计文档_V1.0.md)。表中 A、B、C、D 编号指 PRD 验收场景，§ 指相应文档章节。一个场景可由多行共同覆盖，单行通过只证明该行实际检查的行为。
 
@@ -254,6 +255,24 @@ mvn -B -pl backend "-Dtest=ArchitectureTest,JavaConventionTest" "-Dit.test=Conve
 
 **后续扩展覆盖** 包括发送限流、完整的逐收件人实时可见性矩阵、发送与退出或取消并发，以及全部系统提示的 systemCode。跨账号/方向游标绑定与列表多页排序已新增专门集成测试；当前关系屏蔽同时用于历史、预览、未读与消息提示过滤，完整 D07 仍在 #7 联调验收。已有系统提示断言主要检查存在和数量。#6 接续联系方式卡片，#7 接续 D07 拉黑屏蔽和 D08 举报，联调时回归历史、预览、未读与实时提示的一致性。
 
+## Issue #6 联系方式交换与站内通知
+
+依据 PRD 第 6.2–6.3、8.1–8.2 节，接口设计 §6–7、数据库设计 §4.4。用户路径见 [Issue #6 验收路径](../.cursor/skills/verify-waygo/features/issue6.md)。#11 覆盖通知中心；#12 覆盖联系方式请求、双方独立决定与卡片授权。
+
+| 编号 | Ticket / 规则与验收点 | 单元 | 数据库集成 | 真实 API / 浏览器 |
+| --- | --- | --- | --- | --- |
+| I6-01 | #11 · 本人通知列表、未读筛选/总数、单条幂等已读、边界批量已读和离线持久化 | `NotificationCenterServiceTest` 覆盖未读筛选绑定、全局未读数和游标账号/筛选绑定；待执行 | `NotificationCenterIT` 覆盖本人隔离、倒序分页、未读总数、单条与边界批量已读、插入失败回滚；待执行 | `issue6.spec.mjs` 覆盖筛选、单条与批量已读、留在通知页及刷新持久化；待执行 |
+| I6-02 | #11 · 申请、审核、撤回、成员及行程生命周期事件的收件人和关联业务对象正确 | `NotificationEventServiceTest` 覆盖事件写入顺序与通知刷新提示收件人；待执行 | `NotificationCenterIT` 覆盖申请新建/接受/拒绝/撤回、成员加入/退出、行程更新/取消/过期的收件人及申请关联；待执行 | `issue6.spec.mjs` 覆盖申请创建与行程更新通知展示；成员及终态事件由 API 集成覆盖 |
+| I6-03 | #12 · 同行资格、同意/拒绝、双方各自分享一张或明确不分享、完成和提前结束后重开 | 待补独立状态规则；主要业务路径由集成层锁定 | `ContactExchangeIT` 覆盖成员资格、接受/拒绝、独立决定、完成、提前结束、重开及结束与发卡并发；待执行 | `issue12.spec.mjs` 覆盖拒绝、接受及单向分享；待执行 |
+| I6-04 | #12 · 卡片定向读取、no-store、撤回/退出/取消/过期/拉黑失效，结束与发卡并发安全 | `TripContactLifecycleServiceTest` 覆盖行程和参与周期失效调用；待执行 | `ContactExchangeIT` 覆盖定向读取、no-store、密文存储、撤回、退出重入、取消、过期、拉黑及并发；待执行 | `issue12.spec.mjs` 覆盖无权读取、撤回和过期后拒读；待执行 |
+| I6-05 | #12 · 请求/卡片通知收件人正确（含不分享与完成），通知和实时提示不包含联系方式值或受保护正文 | 待补独立状态规则；事件通过服务与集成层断言 | `ContactExchangeIT` 覆盖创建/接受/拒绝/跳过/分享/撤回/关闭/完成通知与敏感内容隔离；待执行 | `issue12.spec.mjs` 验证请求和卡片页面反馈；通知内容及收件人由集成测试覆盖 |
+
+**#11 定向回归关系** I6-02 与 I3-02、I3-05 的申请审核/撤回，I4-04、I4-05、I4-07 的取消/退出/过期，以及 I4-03 的行程更新相关。上述旧规则已有覆盖不代表 I6-02 通知收件人断言通过。当前执行证据见下方定向复验记录；通过范围限于现有用例断言，不代表未覆盖规则已验收。
+
+**#12 定向回归关系** I6-04 与 I4-04、I4-05、I4-07 及 I5-08、I5-10 的退出、取消、过期和参与周期边界相关；I6-03 与 I5-03、I5-04 的私信额度隔离和幂等边界相关。当前执行证据见下方定向复验记录；通过范围限于现有用例断言，不代表未覆盖规则已验收。
+
+开始每个 Ticket 时补充该 Ticket 的单测、集成和浏览器覆盖、精确运行入口及回归关系。业务验收按仓库验证边界由用户执行，未运行时保留待验状态。
+
 ## 共享基础测试与证据
 
 - ArchitectureTest、JavaConventionTest 属于自动工程门禁，不计入业务规则覆盖。
@@ -265,3 +284,22 @@ mvn -B -pl backend "-Dtest=ArchitectureTest,JavaConventionTest" "-Dit.test=Conve
 ## 维护规则
 
 新增规则沿用 `I<父 Issue>-<序号>`，保留原编号。每行写清需求出处、触发条件、可观察结果、已有测试与待补边界。需求变化时同步修改文档、测试和实现。保留有效回归，合并重复断言，删除已废弃规则的测试。延期项记录原因和恢复条件。公共环境与清理步骤统一维护在 [verify-waygo](../.cursor/skills/verify-waygo/SKILL.md)。
+
+
+### #12 实现缺陷定向复验（2026-12-26）
+
+修复读卡状态 Integer/Long 比较错误，补齐 `GET /trips/{id}/members` 的发布者/当前成员权限、分页、账号绑定游标和拉黑昵称隐藏。新增成员权限与分页断言，浏览器成功提示定位限定文案以避免与加载状态冲突。
+
+- I6-03、I6-04、I6-05：`ContactExchangeIT` 全组 5/5 通过。命令：`mvn -B -pl backend -Dapi.version=1.44 -Dtest=ContactExchangeIT test`（先清除当前进程 PATH 中的 Unicode 格式控制字符）。日志：`target/issue12-fixed-it.log`。
+- I6-03、I6-04：`run.ps1 issue12` 两条浏览器路径 2/2 通过。证据：`target/waygo-verification/1cb39888-683e-4c36-a2ad-dcd7e47bd1f7/`；日志：`target/issue12-fixed-browser-rerun.log`。
+- 后端工程门禁：`./check.ps1 backend` 通过，日志：`target/issue12-fixed-engineering.log`。`git diff --check` 通过。
+- 此轮未重新执行生命周期单元和 MigrationIT；未覆盖的独立状态规则、私信 CARD 接入及幂等边界不因本轮通过而视为已验证。
+
+
+### #11 定向复验（2026-12-26）
+
+按用户要求执行 I6-01、I6-02 现有测试，本轮未改实现或测试断言。
+
+- `NotificationCenterServiceTest` 2/2、`NotificationEventServiceTest` 2/2、`NotificationCenterIT` 7/7 全部通过，无失败、错误或跳过。命令：`mvn -B -pl backend -Dapi.version=1.44 -Dtest=NotificationCenterServiceTest,NotificationEventServiceTest,NotificationCenterIT test`，执行前清除当前进程 PATH 的 Unicode 格式控制字符。日志：`target/issue11-tests.log`。
+- `run.ps1 issue6` 浏览器用例 1/1 通过，覆盖通知列表、未读筛选、单条和边界批量已读、刷新持久化。日志：`target/issue11-browser-tests.log`；截图与 Trace：`target/waygo-verification/9fd17cb6-e063-43c7-b508-b38d07b489a2/`。
+- 本轮未运行 #3、#4 全量关联回归；通过范围仅限以上现有用例。

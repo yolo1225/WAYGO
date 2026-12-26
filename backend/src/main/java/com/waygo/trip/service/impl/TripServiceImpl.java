@@ -14,6 +14,7 @@ import com.waygo.trip.dto.response.TripDetailResponse;
 import com.waygo.trip.dto.response.TripDraftListResponse;
 import com.waygo.trip.dto.response.TripDraftResponse;
 import com.waygo.trip.dto.response.TripListResponse;
+import com.waygo.trip.dto.response.TripMemberListResponse;
 import com.waygo.trip.dto.response.TripMutationResponse;
 import com.waygo.trip.dto.response.TripSummaryResponse;
 import com.waygo.trip.mapper.TripMapper;
@@ -46,8 +47,108 @@ import tools.jackson.databind.node.ObjectNode;
 @Service
 public class TripServiceImpl implements TripService {
   @Override
-  public List<Map<String, Object>> notifications(long userId) {
-    return mapper.listNotifications(userId);
+  public Map<String, Object> notifications(long userId, HttpServletRequest request) {
+    String unreadValue = request.getParameter("unreadOnly");
+    boolean unreadOnly;
+    if (unreadValue == null || unreadValue.isBlank()) unreadOnly = false;
+    else if (unreadValue.equalsIgnoreCase("true")) unreadOnly = true;
+    else if (unreadValue.equalsIgnoreCase("false")) unreadOnly = false;
+    else throw validation("unreadOnly", "请使用 true 或 false");
+
+    int limit = parsePositiveInteger(request.getParameter("limit"), DEFAULT_PAGE_SIZE, "limit");
+    if (limit > MAX_PAGE_SIZE) throw validation("limit", "每页最多 100 条");
+    String binding = "notifications\n" + userId + "\n" + unreadOnly;
+    Long beforeId = parseNotificationCursor(request.getParameter("cursor"), binding);
+    List<Map<String, Object>> rows =
+        mapper.listNotifications(userId, unreadOnly, beforeId, limit + 1);
+    boolean hasMore = rows.size() > limit;
+    List<Map<String, Object>> items =
+        rows.stream().limit(limit).map(this::notificationItem).toList();
+    String nextCursor =
+        hasMore
+            ? encodeNotificationCursor(
+                Long.parseLong(String.valueOf(items.getLast().get("notificationId"))), binding)
+            : null;
+    Map<String, Object> response = new LinkedHashMap<>();
+    response.put("items", items);
+    response.put("nextCursor", nextCursor);
+    response.put("unreadCount", mapper.unreadNotificationCount(userId));
+    return response;
+  }
+
+  @Override
+  public Map<String, Object> markNotificationRead(String value, long userId) {
+    long notificationId = parseNotificationId(value, "id");
+    List<Map<String, Object>> before = mapper.notificationReadState(userId, notificationId);
+    if (before.isEmpty()) notFound();
+    mapper.markNotificationRead(userId, notificationId);
+    Map<String, Object> current = mapper.notificationReadState(userId, notificationId).getFirst();
+    return Map.of(
+        "notificationId", Long.toString(notificationId),
+        "readAt", instant(current.get("readAt")));
+  }
+
+  @Override
+  public Map<String, Object> markNotificationsRead(JsonNode request, long userId) {
+    if (request == null || !request.path("throughId").isString())
+      throw validation("throughId", "请提供通知边界 ID");
+    long throughId = parseNotificationId(request.path("throughId").asString(), "throughId");
+    mapper.markNotificationsReadThrough(userId, throughId);
+    return Map.of("unreadCount", mapper.unreadNotificationCount(userId));
+  }
+
+  private Map<String, Object> notificationItem(Map<String, Object> row) {
+    Map<String, Object> item = new LinkedHashMap<>();
+    item.put("notificationId", String.valueOf(row.get("notificationId")));
+    item.put("kind", row.get("kind"));
+    item.put("tripId", nullableId(row.get("tripId")));
+    item.put("applicationId", nullableId(row.get("applicationId")));
+    item.put("reportId", nullableId(row.get("reportId")));
+    item.put("contactRequestId", nullableId(row.get("contactRequestId")));
+    item.put("contactCardId", nullableId(row.get("contactCardId")));
+    item.put("createdAt", instant(row.get("createdAt")));
+    item.put("readAt", instant(row.get("readAt")));
+    return item;
+  }
+
+  private static String nullableId(Object value) {
+    return value == null ? null : String.valueOf(value);
+  }
+
+  private String encodeNotificationCursor(long beforeId, String binding) {
+    String token = beforeId + ":" + java.util.HexFormat.of().formatHex(digest(binding));
+    return Base64.getUrlEncoder()
+        .withoutPadding()
+        .encodeToString(token.getBytes(StandardCharsets.US_ASCII));
+  }
+
+  private Long parseNotificationCursor(String cursor, String binding) {
+    if (cursor == null || cursor.isBlank()) return null;
+    try {
+      String[] parts =
+          new String(Base64.getUrlDecoder().decode(cursor), StandardCharsets.US_ASCII)
+              .split(":", CURSOR_PART_COUNT);
+      long value = Long.parseLong(parts[0]);
+      String expected = java.util.HexFormat.of().formatHex(digest(binding));
+      if (value < 1
+          || parts.length != CURSOR_PART_COUNT
+          || !MessageDigest.isEqual(
+              parts[1].getBytes(StandardCharsets.US_ASCII),
+              expected.getBytes(StandardCharsets.US_ASCII))) throw new IllegalArgumentException();
+      return value;
+    } catch (RuntimeException exception) {
+      throw validation("cursor", "分页游标无效");
+    }
+  }
+
+  private static long parseNotificationId(String value, String field) {
+    try {
+      long id = Long.parseLong(value);
+      if (id < 1) throw new NumberFormatException();
+      return id;
+    } catch (RuntimeException exception) {
+      throw validation(field, "通知 ID 无效");
+    }
   }
 
   private static final int REASON_CANCELLED = 2;
@@ -284,6 +385,31 @@ public class TripServiceImpl implements TripService {
         instant(row.get("updatedAt")),
         (String) row.get("groupConversationId"),
         (String) row.get("viewerApplicationStatus"));
+  }
+
+  @Override
+  public TripMemberListResponse listMembers(String id, HttpServletRequest request) {
+    long userId = requireUser();
+    long tripId = parseId(id);
+    if (mapper.canListMembers(tripId, userId) != 1) notFound();
+    int limit = parsePositiveInteger(request.getParameter("limit"), DEFAULT_PAGE_SIZE, "limit");
+    if (limit > MAX_PAGE_SIZE) throw validation("limit", "每页最多 100 条");
+    String binding = "trip-members\n" + userId + "\n" + tripId;
+    int offset = parseCursor(request.getParameter("cursor"), binding);
+    List<Map<String, Object>> rows = mapper.listMembers(tripId, userId, limit + 1, offset);
+    boolean more = rows.size() > limit;
+    return new TripMemberListResponse(
+        rows.stream()
+            .limit(limit)
+            .map(
+                row ->
+                    new TripMemberListResponse.Member(
+                        String.valueOf(row.get("participationId")),
+                        String.valueOf(row.get("userId")),
+                        String.valueOf(row.get("role")),
+                        (String) row.get("nickname")))
+            .toList(),
+        more ? encodeCursor(offset + limit, binding) : null);
   }
 
   @Override

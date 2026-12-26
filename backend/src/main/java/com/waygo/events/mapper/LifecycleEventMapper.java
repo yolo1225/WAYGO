@@ -14,4 +14,12 @@ public interface LifecycleEventMapper {
       @Param("tripId") long tripId,
       @Param("eventId") long eventId,
       @Param("kind") String kind);
+
+  void createContactNotification(
+      @Param("recipientId") long recipientId,
+      @Param("tripId") long tripId,
+      @Param("eventId") long eventId,
+      @Param("kind") String kind,
+      @Param("requestId") long requestId,
+      @Param("cardId") Long cardId);
 }

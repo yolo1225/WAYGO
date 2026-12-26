@@ -36,6 +36,13 @@ public class TripLifecycleAdapters
   }
 
   @Override
+  public void notifyContact(long userId, long tripId, long requestId, Long cardId, String kind) {
+    mapper.createLifecycleEvent(kind, cardId == null ? requestId : cardId);
+    mapper.createContactLifecycleNotification(
+        userId, tripId, mapper.lastInsertedId(), kind, requestId, cardId);
+  }
+
+  @Override
   public void invalidate(long tripId, int reason) {
     mapper.invalidateContacts(tripId, reason);
   }

@@ -503,9 +503,12 @@ erDiagram
 | `recipient_id` | `BIGINT NOT NULL` | 接收方 |
 | `requester_participation_id` | `BIGINT NOT NULL` | 请求方当次参与 |
 | `recipient_participation_id` | `BIGINT NOT NULL` | 接收方当次参与 |
-| `status` | `TINYINT NOT NULL DEFAULT 1` | 1 待处理 2 同意 3 拒绝 4 失效 |
+| `status` | `TINYINT NOT NULL DEFAULT 1` | 1 待处理 2 同意 3 拒绝 4 完成 5 主动结束 6 失效 |
+| `requester_card_decision` | `TINYINT NOT NULL DEFAULT 0` | 请求方决定：0 未决定 1 已分享 2 不分享 |
+| `recipient_card_decision` | `TINYINT NOT NULL DEFAULT 0` | 接收方决定：0 未决定 1 已分享 2 不分享 |
 | `created_at` | `DATETIME(3) NOT NULL` | 发起时间 |
 | `responded_at` | `DATETIME(3) NULL` | 响应时间 |
+| `closed_at` | `DATETIME(3) NULL` | 主动结束时间 |
 | `invalidated_at` | `DATETIME(3) NULL` | 失效时间 |
 
 - `FOREIGN KEY (pair_id) REFERENCES user_pair (id) ON DELETE RESTRICT`
@@ -514,7 +517,8 @@ erDiagram
 - `KEY (trip_id,pair_id,status,id)`
 - `KEY (pair_id,status,id)`
 - `KEY (recipient_id,id)`
-- `CHECK (requester_id <> recipient_id AND status IN (1,2,3,4))`
+- `CHECK (requester_id <> recipient_id AND status IN (1,2,3,4,5,6) AND requester_card_decision IN (0,1,2) AND recipient_card_decision IN (0,1,2))`
+- 活动请求唯一性由先锁行程、再锁用户对的事务规则保证，仅 PENDING 和尚未完成的 ACCEPTED 请求属于活动请求。完成、拒绝、主动结束和失效请求不阻止新请求。
 
 ### `contact_card` · 定向联系方式卡片
 
@@ -609,15 +613,21 @@ erDiagram
 | `id` | `BIGINT NOT NULL AUTO_INCREMENT PRIMARY KEY` | 通知编号 |
 | `recipient_id` | `BIGINT NOT NULL` | 接收用户 |
 | `event_id` | `BIGINT NOT NULL` | 来源事件的逻辑编号 |
-| `kind` | `VARCHAR(48) NOT NULL` | 通知模板代码 |
-| `trip_id` | `BIGINT NOT NULL` | 相关行程 |
+| `kind` | `VARCHAR(48) NOT NULL` | 通知模板代码，包含联系方式请求和卡片状态事件 |
+| `trip_id` | `BIGINT NULL` | 相关行程 |
 | `application_id` | `BIGINT NULL` | 相关申请 |
+| `report_id` | `BIGINT NULL` | 相关举报 |
+| `contact_request_id` | `BIGINT NULL` | 相关联系方式请求 |
+| `contact_card_id` | `BIGINT NULL` | 相关联系方式卡片 |
 | `read_at` | `DATETIME(3) NULL` | 已读时间 |
 | `created_at` | `DATETIME(3) NOT NULL` | 创建时间 |
 
 - `FOREIGN KEY (recipient_id) REFERENCES user_account (id) ON DELETE RESTRICT`
 - `FOREIGN KEY (trip_id) REFERENCES trip (id) ON DELETE RESTRICT`
 - `FOREIGN KEY (application_id) REFERENCES trip_application (id) ON DELETE RESTRICT`
+- `FOREIGN KEY (report_id) REFERENCES report_case (id) ON DELETE RESTRICT`
+- `FOREIGN KEY (contact_request_id) REFERENCES contact_request (id) ON DELETE RESTRICT`
+- `FOREIGN KEY (contact_card_id) REFERENCES contact_card (id) ON DELETE RESTRICT`
 - `UNIQUE KEY (event_id,recipient_id,kind)`
 - `KEY (recipient_id,id)`
 - `KEY (recipient_id,read_at,id)`
@@ -823,7 +833,7 @@ LIMIT :pageSize;
 
 ### 4.4 联系方式、通知与举报
 
-- 请求、同意、发送、撤回均先锁行程，再锁用户对及相应下游记录。同一行程与用户对同时最多一项待处理或已同意的交换请求，由行程及用户对锁保护。请求双方必须匹配用户对并具备当次有效参与。发送方与接收方从该请求确定，卡片限制每请求每发送方一张。需要再次交换时先结束上一授权流程，并明确重新发起。
+- 请求、同意、拒绝、分享决定、结束、发送、撤回均先锁行程，再锁用户对及相应下游记录。同一行程与用户对同时最多一项待处理或尚未完成的已同意请求，由行程及用户对锁保护。请求双方必须匹配用户对并具备当次有效参与。双方各自独立决定分享一张卡片或不分享；双方均作出决定后请求完成。任一方可提前结束未完成请求，结束后禁止新增卡片，但不影响已发送卡片的独立有效期。完成、拒绝、结束或失效后可重新发起新请求。
 - 明文在应用加密，卡片密文采用 AES-GCM，附加认证数据绑定卡片、发送方、接收方和类型。不同用途使用不同密钥。读取必须同时验证指定接收方、卡片未失效、已同意请求、双方当前仍是请求中的参与 ID、行程有效、任一方向均无拉黑且密文存在。正文、日志、通知、幂等应答只保存必要标识。主动失效同事务删除密文，读时校验覆盖自然过期清理延迟。
 - 业务变更与站内通知、投递事件同时提交。事件轮询按状态和触发时间认领，写入租约及随机认领凭证，提交后执行投递，再用凭证更新结果。失败退避，最多五次。重试可能重复发出变化提示，客户端按资源游标补拉，通知按事件、收件人和类型去重。邮件任务同样认领，发送完毕或令牌失效后删除加密明文。
 - 举报至少校验目标存在且举报者有权访问。保存目标及其前后各两条当时可见的消息，只有最小必要文字和上下文元数据。排除卡片内容与密文。管理员同时具备举报权限和案件授权才能访问证据，查询证据与处理动作分别写入审计。
