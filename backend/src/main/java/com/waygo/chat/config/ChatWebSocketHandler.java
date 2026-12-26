@@ -14,16 +14,39 @@ final class ChatWebSocketHandler extends TextWebSocketHandler {
   private static final int POLICY_VIOLATION = 1008;
   private static final Set<WebSocketSession> SESSIONS = ConcurrentHashMap.newKeySet();
   private final ConversationService conversations;
+  private final com.waygo.identity.service.AuthService auth;
   private final ObjectMapper json = new ObjectMapper();
 
-  ChatWebSocketHandler(ConversationService conversations) {
+  ChatWebSocketHandler(
+      ConversationService conversations, com.waygo.identity.service.AuthService auth) {
     this.conversations = conversations;
+    this.auth = auth;
+  }
+
+  static void accountDisabled(long userId) {
+    for (WebSocketSession peer : SESSIONS) {
+      Object id = peer.getAttributes().get("userId");
+      if (id instanceof Number n && n.longValue() == userId) {
+        SESSIONS.remove(peer);
+        try {
+          synchronized (peer) {
+            if (peer.isOpen())
+              peer.close(
+                  new org.springframework.web.socket.CloseStatus(
+                      POLICY_VIOLATION, "Account unavailable"));
+          }
+        } catch (java.io.IOException ignored) {
+          // The session is already removed from delivery, even when transport close fails.
+        }
+      }
+    }
   }
 
   static void relationshipChanged(long actor, long target) {
     for (WebSocketSession peer : SESSIONS) {
       Object id = peer.getAttributes().get("userId");
       if (peer.isOpen()
+          && Boolean.TRUE.equals(peer.getAttributes().get("initialized"))
           && id instanceof Number n
           && (n.longValue() == actor || n.longValue() == target)) {
         try {
@@ -41,7 +64,10 @@ final class ChatWebSocketHandler extends TextWebSocketHandler {
     Set<Long> recipientSet = Set.copyOf(recipients);
     for (WebSocketSession peer : SESSIONS) {
       Object id = peer.getAttributes().get("userId");
-      if (peer.isOpen() && id instanceof Number n && recipientSet.contains(n.longValue())) {
+      if (peer.isOpen()
+          && Boolean.TRUE.equals(peer.getAttributes().get("initialized"))
+          && id instanceof Number n
+          && recipientSet.contains(n.longValue())) {
         try {
           synchronized (peer) {
             peer.sendMessage(new TextMessage("{\"type\":\"notifications.changed\"}"));
@@ -54,9 +80,26 @@ final class ChatWebSocketHandler extends TextWebSocketHandler {
   }
 
   @Override
+  public void afterConnectionEstablished(WebSocketSession session) throws Exception {
+    SESSIONS.add(session);
+    long userId = ((Number) session.getAttributes().get("userId")).longValue();
+    if (!auth.sessionActive((String) session.getAttributes().get("sessionToken"), userId)) {
+      SESSIONS.remove(session);
+      session.close(
+          new org.springframework.web.socket.CloseStatus(POLICY_VIOLATION, "Session expired"));
+    }
+  }
+
+  @Override
   protected void handleTextMessage(WebSocketSession session, TextMessage message) throws Exception {
     var body = json.readTree(message.getPayload());
     long userId = ((Number) session.getAttributes().get("userId")).longValue();
+    if (!auth.sessionActive((String) session.getAttributes().get("sessionToken"), userId)) {
+      SESSIONS.remove(session);
+      session.close(
+          new org.springframework.web.socket.CloseStatus(POLICY_VIOLATION, "Session expired"));
+      return;
+    }
     String type = body.path("type").asText();
     if (type.equals("session.init")) {
       if (!body.path("csrfToken").asText().equals(session.getAttributes().get("csrfToken"))) {
@@ -66,6 +109,12 @@ final class ChatWebSocketHandler extends TextWebSocketHandler {
       }
       send(session, Map.of("type", "session.ready"));
       SESSIONS.add(session);
+      if (!auth.sessionActive((String) session.getAttributes().get("sessionToken"), userId)) {
+        SESSIONS.remove(session);
+        session.close(
+            new org.springframework.web.socket.CloseStatus(POLICY_VIOLATION, "Session expired"));
+        return;
+      }
       session.getAttributes().put("initialized", true);
       return;
     }
@@ -98,6 +147,7 @@ final class ChatWebSocketHandler extends TextWebSocketHandler {
               "seq", result.seq()));
       for (WebSocketSession peer : SESSIONS) {
         if (peer.isOpen()
+            && Boolean.TRUE.equals(peer.getAttributes().get("initialized"))
             && peer != session
             && conversations.canReceive(
                 ((Number) peer.getAttributes().get("userId")).longValue(),

@@ -7,6 +7,11 @@ import org.apache.ibatis.annotations.Param;
 
 @Mapper
 public interface TripMapper {
+  List<Map<String, Object>> listPlaces(
+      @Param("q") String q, @Param("limit") int limit, @Param("offset") int offset);
+
+  Long ownerId(@Param("tripId") long tripId);
+
   Long lockSchedule(@Param("userId") long userId);
 
   List<Map<String, Object>> findDraft(@Param("userId") long userId, @Param("draftId") long draftId);

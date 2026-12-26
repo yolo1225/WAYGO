@@ -36,6 +36,8 @@ public interface AuthService {
 
   Long findSessionUser(HttpServletRequest request);
 
+  boolean sessionActive(String token, long userId);
+
   long publicViewer();
 
   byte[] avatar(HttpServletRequest request, String userId);

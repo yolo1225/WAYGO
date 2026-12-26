@@ -94,7 +94,10 @@ public class ApiSecurity {
           if (!auth.csrfValid(request, userId != null))
             throw new ApiError(ApiStatus.FORBIDDEN, "CSRF_INVALID", "请求令牌已失效，请重试");
         }
-        if ((path.equals("/trips") || path.startsWith("/trips/"))
+        if ((path.equals("/trips")
+                || path.startsWith("/trips/")
+                || path.equals("/me/blocks")
+                || path.startsWith("/me/blocks/"))
             && userId != null
             && !auth.eligible(userId))
           throw new ApiError(ApiStatus.FORBIDDEN, "FORBIDDEN", "请先完善昵称");

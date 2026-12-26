@@ -10,5 +10,7 @@ public interface RelationService {
 
   PairState lockPair(long actor, long target);
 
+  PairState lockBlockPair(long actor, long target);
+
   void consume(PairState pair, long actor);
 }

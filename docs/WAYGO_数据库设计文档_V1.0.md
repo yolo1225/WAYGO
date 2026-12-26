@@ -908,3 +908,42 @@ V1 已在隔离的 MySQL 8.0.42 空库执行，核对 39 张表、约束及基�
 | D08 | 群消息举报。只能举报当时可见消息，证据有限且可追溯 |
 
 另覆盖改时与接受并发、旧参与 ID 在重入后重放、重复消息、事件租约被抢占、历史消息删除后证据仍可读，以及从空库恢复后旧卡片密文不可取得。
+
+
+## #14–#17 已确认持久化补充
+
+依据 [已确认需求](WAYGO_Issue7_剩余Ticket需求确认.md)。#14 已新增 `V7__report_public_details_and_trip_facts.sql`，实现 report_case 的 public_result/updated_at、trip_report_fact 及可靠覆盖起点配置；#15 新增 `V8__report_case_management.sql`，实现 report_access 单人约束、report_action 内部/公开字段分离及 admin_audit 理由/最小摘要。另已编写 #16 的 `V9__account_moderation_guard.sql`，新增账号管理互斥锁行并扩展卡片失效原因至账号停用。上述迁移本轮均未在数据库执行。其他下表项目仍为后续迁移设计。已部署迁移校验和保持不变，通过新增版本实现。
+
+| 对象 | 迁移设计 |
+| --- | --- |
+| report_case | 增 public_result VARCHAR(1000) NULL、updated_at DATETIME(3) NOT NULL；历史 updated_at 从 created_at 回填。公开结果仅结案填写，和内部备注分离 |
+| report_access | 增 report_id 单列唯一约束以保证每案一个当前处理人；保留原复合主键和归属外键。上线前核对历史多授权记录并明确处理人，不能任意丢弃历史授权后宣称已完成迁移 |
+| report_action | 旧 note 迁移为 internal_note VARCHAR(1000) NULL，增 public_result VARCHAR(1000) NULL、assignee_id BIGINT NULL。历史 note 仅视为内部备注，不推断为公开结果；记录 ASSIGN/REASSIGN/READ_EVIDENCE/START/CLOSE，按 created_at/id 排序 |
+| admin_audit | 增 reason VARCHAR(1000) NULL 及 change_summary JSON NULL，按动作类型校验实际状态变更的有效理由，摘要仅必要字段，不记录联系方式、消息原文或完整请求体 |
+| trip_report_fact | 新增 trip_id BIGINT 主键及行程外键、first_reported_at DATETIME(3) NOT NULL，只保存曾有直接行程举报的事实，不引用 report_case 或 reporter。首次 TRIP 举报与案件/证据同事务插入，后续重复举报不覆盖首次时间 |
+| app_setting | 保存直接行程举报事实的可靠历史覆盖起点，历史回填仅基于仍存在的 TRIP 举报，不能凭空补齐已清理历史 |
+| contact_card | invalid_reason 增账号停用原因代码 7，约束相应扩展。停用使该用户所有卡片失效，删除密文，恢复不复活；请求失效状态沿用 INVALIDATED |
+
+举报目标和证据按已确认白名单保存，MESSAGE 只收集当前可见 TEXT 及前后各最多两条可见 TEXT，SYSTEM/CARD 不入证据。案件、证据、幂等记录及首次行程举报事实同事务；后续消息清理不改案件快照。
+
+分派、改派及状态变更以案件锁串行化，改派原子替换当前授权。证据访问先写审计再返回，失败不泄露证据。START/CLOSE 的状态、公开结果、内部备注、审计、REPORT_UPDATED 通知和幂等结果同事务提交。仅状态实际改变产生通知。
+
+账号停用/恢复与授权校验、会话撤销、卡片清理、审计及幂等保持一致。并发停用须保护最后一个正常 USER_MANAGE 账号的检查，既有同行不自动关闭，待审申请记录保留但按账号状态禁止接受。会话与连接撤销沿用身份模块提交后失效机制，后续受保护请求仍逐次校验账号正常。
+
+地点 search_name 沿用首尾去空白、连续空白合并和小写规则，启停项共用唯一约束。新增/变更地点与审计同事务，行程快照不随地点改名更新。管理员取消沿用普通取消生命周期，并与原因审计、通知及幂等一致提交。
+
+统计按发布时间 UTC 范围选定同一批行程并使用一致读视图。曾申请从 trip_application 历史判断，曾确认和重复用户从非发布者 trip_participation 历史判断，首次确认取最早获批加入时刻；不依赖 current_application/current_participation 指针。行程举报率使用 trip_report_fact，案件两年清理不删除该事实。日期和八指标公式详见接口已确认补充。
+
+
+### #17 地点唯一性与统计查询落实
+
+V10 Java 迁移 `PlaceNormalizationMigration` 将 place.search_name 扩为 VARCHAR(360)、utf8mb4_0900_bin，容纳 120 码点显示名小写后可能扩展的检索串，并保留所有启停行唯一约束。对已有显示名合并空白并回填小写检索名；若旧数据规范化后碰撞，迁移失败，需显式处理，禁止静默合并或改写行程快照。V10 尚未执行数据库验证。
+
+新选择的发布流程对启用 place 行持有共享锁，地点停用/改名持有排他锁，使选择快照和启用校验与管理更新串行；地点变更不更新 trip 的 origin_text/destination_text。原 placeId 未变更时保留原快照及外键。草稿仅校验字段格式，发布重新校验启用状态。
+
+统计在只读 REPEATABLE_READ 事务内按 trip.created_at 的 UTC 半开区间读取一致视图；申请查询 trip_application 全历史，曾确认/首次确认查询 kind=2 的 trip_participation 全历史，重复用户按不同 trip_id 去重，直接举报查询 V7 trip_report_fact。取消不计自然过期，任务尚未处理但 departure_end 已到的有效行程计自然过期。响应无个人级明细，事实历史覆盖起点来自 app_setting。
+
+#16 并发补充：稳定账号管理锁也用于新授权和受理申请；账号状态查询为当前锁定读，避免外层事务旧快照绕过停用。黑名单维护使用独立的关系锁入口，停用不妨碍解除本人拉黑，且不会恢复社交授权。实时连接在建立时即登记，即使尚未初始化也会被停用关闭；业务提示只投递给已初始化连接。
+
+
+V10 以 Spring Boot 注册的 JavaMigration Bean 执行，独立部署迁移时也须注册该 Java 迁移，不能只扫描 SQL 目录。旧名称采用冻结的 Java Unicode 空白及 Locale.ROOT 规则，与写入一致（例如 İ 小写会扩展为 i + 组合点，不能用数据库 LOWER 代替）。先在内存预检空值/长度/碰撞，再通过临时 search_name_v10 列分阶段回填并原子替换唯一索引，避免旧键暂态冲突。MySQL DDL 非事务；若 DDL/连接中断需根据 Flyway 失败状态与临时列进行人工修复后再运行，不宣称失败能自动回滚整个迁移。迁移尚未执行，MigrationIT 已补空库/升级版本、长度及 Unicode 回填断言，PlaceNormalizationMigrationTest 已补映射/碰撞前不写入断言，均待验。

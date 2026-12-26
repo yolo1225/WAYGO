@@ -5,4 +5,6 @@ public interface TripContactLifecycleService {
   void invalidate(long tripId, int reason);
 
   default void invalidateParticipation(long participationId) {}
+
+  default void invalidatePair(long first, long second) {}
 }

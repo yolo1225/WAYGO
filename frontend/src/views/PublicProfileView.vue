@@ -4,6 +4,7 @@ import { useRoute } from 'vue-router'
 import { apiClient } from '../api/client'
 import type { PublicProfile } from '../api/types'
 import { apiError } from '../composables/useCollection'
+import BlockActions from '../components/BlockActions.vue'
 import FeedbackState from '../components/FeedbackState.vue'
 const route = useRoute()
 const profile = ref<PublicProfile | null>(null), loading = ref(false), error = ref('')
@@ -30,7 +31,11 @@ watch(() => route.params.userId, load, { immediate: true })
         <p class="eyebrow">
           PUBLIC PROFILE
         </p><h1>公开资料</h1>
-      </div><RouterLink
+      </div><BlockActions
+        v-if="profile"
+        :user-id="profile.userId"
+        @changed="load"
+      /><RouterLink
         v-if="profile"
         class="button outline"
         :to="{ path: '/my-reports', query: { targetKind: 'USER', targetId: profile.userId } }"

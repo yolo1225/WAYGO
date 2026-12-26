@@ -116,9 +116,11 @@ public class ConversationServiceImpl implements ConversationService {
     String writeUntil = null;
     if (direct) {
       long low = number(c, "low_user_id"), high = number(c, "high_user_id");
-      PairState p = relation.lockPair(user == low ? low : high, user == low ? high : low);
+      PairState p = relation.lockBlockPair(user == low ? low : high, user == low ? high : low);
       remaining = p.remainingDirectMessages();
-      canSend = remaining == null || remaining > 0;
+      boolean inactive = mapper.inactive(low, high);
+      canSend = !inactive && !p.blocked() && (remaining == null || remaining > 0);
+      if (inactive || p.blocked()) reason = "当前无法私信";
     } else {
       var trip = one(mapper.trip(number(c, "trip_id")));
       Instant deadline = instant(trip.get("departure_end")).plus(java.time.Duration.ofDays(1));
@@ -186,7 +188,6 @@ public class ConversationServiceImpl implements ConversationService {
     if (number(row, "kind") == DIRECT_KIND) {
       long low = number(row, "low_user_id"), high = number(row, "high_user_id");
       if (user != low && user != high) throw missing();
-      relation.relationship(user, user == low ? high : low);
     } else if (mapper.membership(id, user).isEmpty()) throw missing();
     return row;
   }
@@ -204,6 +205,7 @@ public class ConversationServiceImpl implements ConversationService {
 
   @Override
   public boolean canReceive(long user, long id, long seq) {
+    if (mapper.inactive(user, user)) return false;
     if (!canRead(user, id)) return false;
     var membership = mapper.membership(id, user);
     long first = membership.isEmpty() ? 1 : number(membership.getFirst(), "first_visible_seq");
@@ -275,7 +277,7 @@ public class ConversationServiceImpl implements ConversationService {
             x ->
                 new MemberResponse(
                     String.valueOf(x.get("user_id")),
-                    String.valueOf(x.get("nickname")),
+                    hiddenNickname(user, x),
                     String.valueOf(x.get("role"))))
         .toList();
   }
@@ -283,6 +285,9 @@ public class ConversationServiceImpl implements ConversationService {
   @Override
   @Transactional(isolation = Isolation.READ_COMMITTED)
   public MessageResponse send(long user, long id, String clientId, String text) {
+    mapper.lockAccountChanges();
+    if (mapper.inactive(user, user))
+      throw new ApiError(ApiStatus.UNAUTHORIZED, "AUTH_REQUIRED", "账号不可用");
     if (!ChatMessageRules.valid(clientId, text))
       throw new ApiError(ApiStatus.BAD_REQUEST, "VALIDATION_FAILED", "消息格式无效");
     var snapshot = one(mapper.conversation(id));
@@ -318,7 +323,21 @@ public class ConversationServiceImpl implements ConversationService {
     mapper.bump(id);
     long seq = number(one(mapper.lockConversation(id)), "last_seq");
     mapper.insertMessage(id, seq, user, idb, digest(text), text, Timestamp.from(clock.instant()));
+    if (trip != null) mapper.hideBlockedRecipients(id, seq, user);
     return message(one(mapper.message(id, user, 1, seq)), id);
+  }
+
+  private String hiddenNickname(long viewer, Map<String, Object> member) {
+    long target = number(member, "user_id");
+    if (viewer != target) {
+      try {
+        relation.relationship(viewer, target);
+      } catch (ApiError error) {
+        if (error.status() == ApiStatus.NOT_FOUND) return null;
+        throw error;
+      }
+    }
+    return (String) member.get("nickname");
   }
 
   private static byte[] digest(String s) {

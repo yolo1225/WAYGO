@@ -7,6 +7,10 @@ import org.apache.ibatis.annotations.Param;
 
 @Mapper
 public interface ApplicationMapper {
+  Long lockAccountChanges();
+
+  boolean inactive(@Param("one") long one, @Param("two") long two);
+
   Long lockSchedule(@Param("userId") long userId);
 
   List<Map<String, Object>> trip(@Param("tripId") long tripId);

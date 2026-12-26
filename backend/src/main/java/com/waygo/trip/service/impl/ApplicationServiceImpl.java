@@ -89,7 +89,12 @@ public class ApplicationServiceImpl implements ApplicationService {
       throw new ApiError(ApiStatus.NOT_FOUND, "NOT_FOUND", "行程不存在");
     Map<String, Object> replay = claim(userId, route, key, digest);
     if (replay != null) return responseFromSummary(replay);
+    mapper.lockAccountChanges();
+    if (mapper.inactive(userId, ownerId))
+      throw new ApiError(ApiStatus.NOT_FOUND, "NOT_FOUND", "用户不可见");
     lockSchedules(userId, ownerId);
+    if (mapper.blocked(ownerId, userId))
+      throw new ApiError(ApiStatus.NOT_FOUND, "NOT_FOUND", "行程不存在");
     Map<String, Object> trip = one(mapper.trip(tripId));
     if (number(trip, "owner_id") != ownerId) throw state("行程发布者已变化");
     if (ownerId == userId) throw state("不能申请自己发布的行程");
@@ -223,6 +228,9 @@ public class ApplicationServiceImpl implements ApplicationService {
     byte[] route = bytes("POST /applications/" + applicationId + "/" + action);
     byte[] key = idempotencyKey(request);
     byte[] digest = sha256(action + "\\n" + applicationId);
+    mapper.lockAccountChanges();
+    if (accept && mapper.inactive(owner, applicant))
+      throw new ApiError(ApiStatus.CONFLICT, "STATE_CHANGED", "申请当前不可操作");
     lockSchedules(actor, applicant);
     Map<String, Object> trip = one(mapper.trip(tripId));
     Map<String, Object> current = application(applicationId);

@@ -22,6 +22,31 @@ import org.springframework.web.context.request.ServletRequestAttributes;
 import tools.jackson.databind.ObjectMapper;
 
 class TripLifecycleServiceTest {
+  @Test
+  void administratorCancellationRechecksExpiryAfterScheduleLockWait() {
+    var now = java.time.Instant.parse("2027-01-01T00:00:00Z");
+    var mapper = mock(TripMapper.class);
+    when(mapper.ownerId(20)).thenReturn(10L);
+    when(mapper.findTripForUpdate(20))
+        .thenReturn(
+            java.util.List.of(
+                java.util.Map.of("status", 1, "departureEnd", java.sql.Timestamp.from(now))));
+    var service =
+        new TripServiceImpl(
+            mapper,
+            mock(AuthService.class),
+            new ObjectMapper(),
+            mock(com.waygo.events.service.NotificationEventService.class),
+            mock(com.waygo.contact.service.TripContactLifecycleService.class),
+            mock(com.waygo.chat.service.TripChatLifecycleService.class),
+            java.time.Clock.fixed(now, java.time.ZoneOffset.UTC));
+    assertThatThrownBy(() -> service.cancelByAdministrator(20, now.minusSeconds(1)))
+        .isInstanceOfSatisfying(
+            ApiError.class, error -> assertThat(error.code()).isEqualTo("STATE_CHANGED"));
+    verify(mapper).lockSchedule(10);
+    verify(mapper, never()).cancelTrip(anyLong(), anyLong());
+  }
+
   private final TripMapper mapper = mock(TripMapper.class);
   private final ObjectMapper json = new ObjectMapper();
   private final TripServiceImpl service =
@@ -31,7 +56,8 @@ class TripLifecycleServiceTest {
           json,
           new com.waygo.trip.service.impl.TripLifecycleAdapters(mapper),
           new com.waygo.trip.service.impl.TripLifecycleAdapters(mapper),
-          mock(com.waygo.chat.service.TripChatLifecycleService.class));
+          mock(com.waygo.chat.service.TripChatLifecycleService.class),
+          java.time.Clock.systemUTC());
   private final MockHttpServletRequest request = new MockHttpServletRequest();
 
   @BeforeEach

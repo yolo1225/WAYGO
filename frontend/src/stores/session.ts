@@ -8,6 +8,8 @@ interface SignedInAccount {
 }
 
 export interface Profile extends SignedInAccount {
+  roles: string[]
+  permissions: string[]
   nickname: string | null
   school: string | null
   college: string | null

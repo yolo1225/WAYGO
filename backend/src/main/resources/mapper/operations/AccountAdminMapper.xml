@@ -1,0 +1,29 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE mapper PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN" "https://mybatis.org/dtd/mybatis-3-mapper.dtd">
+<mapper namespace="com.waygo.operations.mapper.AccountAdminMapper">
+  <select id="list" resultType="map">
+    SELECT a.id,p.nickname,a.status,a.email_verified_at FROM user_account a JOIN user_profile p ON p.user_id=a.id WHERE 1=1
+    <if test="id != null">AND a.id=#{id}</if><if test="status != null">AND a.status=#{status}</if>
+    <if test="before != null">AND a.id&lt;#{before}</if> ORDER BY a.id DESC LIMIT #{limit}
+  </select>
+  <insert id="reserve">
+    INSERT INTO request_idempotency(user_id,route_key,idempotency_key,request_digest,expires_at)
+    VALUES(#{actor},#{route},#{key},#{digest},DATE_ADD(UTC_TIMESTAMP(3),INTERVAL 24 HOUR))
+    ON DUPLICATE KEY UPDATE idempotency_key=VALUES(idempotency_key)
+  </insert>
+  <select id="replay" resultType="map">SELECT request_digest,CAST(result_summary AS CHAR) AS summary,expires_at&lt;=UTC_TIMESTAMP(3) AS expired FROM request_idempotency WHERE user_id=#{actor} AND route_key=#{route} AND idempotency_key=#{key} FOR UPDATE</select>
+  <update id="resetExpired">UPDATE request_idempotency SET request_digest=#{digest},http_status=NULL,result_summary=NULL,expires_at=DATE_ADD(UTC_TIMESTAMP(3),INTERVAL 24 HOUR) WHERE user_id=#{actor} AND route_key=#{route} AND idempotency_key=#{key}</update>
+  <update id="complete">UPDATE request_idempotency SET http_status=200,result_summary=CAST(#{summary} AS JSON) WHERE user_id=#{actor} AND route_key=#{route} AND idempotency_key=#{key}</update>
+  <insert id="audit">INSERT INTO admin_audit(actor_id,action_code,object_kind,object_id,reason,change_summary,created_at) VALUES(#{actor},'USER_STATUS_CHANGED','USER',#{target},#{reason},CAST(#{summary} AS JSON),UTC_TIMESTAMP(3))</insert>
+<insert id="tripAudit">INSERT INTO admin_audit(actor_id,action_code,object_kind,object_id,reason,change_summary,created_at) VALUES(#{actor},'TRIP_CANCELLED','TRIP',#{target},#{reason},JSON_OBJECT('status','CANCELLED'),UTC_TIMESTAMP(3))</insert>
+  <select id="trips" resultType="map">
+    SELECT v.* FROM (
+      SELECT t.id,t.version,t.paused,t.owner_id,t.origin_text,t.destination_text,
+        CASE WHEN t.status=2 THEN 'CANCELLED' WHEN t.status=3 OR t.departure_end&lt;=#{now} THEN 'EXPIRED' ELSE 'ACTIVE' END AS public_status,
+        CASE WHEN t.travel_mode=2 THEN LEAST(t.desired_companions,COALESCE(t.passenger_seats,t.desired_companions)) ELSE t.desired_companions END AS capacity,
+        (SELECT COUNT(*) FROM current_participation cp JOIN trip_participation p ON p.id=cp.participation_id WHERE cp.trip_id=t.id AND p.kind=2) AS confirmed
+      FROM trip t WHERE 1=1 <if test="id != null">AND t.id=#{id}</if><if test="owner != null">AND t.owner_id=#{owner}</if>
+      <if test="before != null">AND t.id&lt;#{before}</if>
+    ) v <if test="status != null">WHERE v.public_status=#{status}</if> ORDER BY v.id DESC LIMIT #{limit}
+  </select>
+</mapper>

@@ -5,4 +5,5 @@
 <select id="lastInsertedId" resultType="long">SELECT LAST_INSERT_ID()</select>
 <insert id="createLifecycleNotification">INSERT INTO notification(recipient_id,event_id,kind,trip_id,created_at) VALUES(#{recipientId},#{eventId},#{kind},#{tripId},UTC_TIMESTAMP(3))</insert>
 <insert id="createContactNotification">INSERT INTO notification(recipient_id,event_id,kind,trip_id,contact_request_id,contact_card_id,created_at) VALUES(#{recipientId},#{eventId},#{kind},#{tripId},#{requestId},#{cardId},UTC_TIMESTAMP(3))</insert>
+<insert id="createReportNotification">INSERT INTO notification(recipient_id,event_id,kind,report_id,created_at) VALUES(#{recipientId},#{eventId},'REPORT_UPDATED',#{reportId},UTC_TIMESTAMP(3))</insert>
 </mapper>

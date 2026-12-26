@@ -10,6 +10,19 @@ import org.apache.ibatis.annotations.Param;
 
 @Mapper
 public interface AuthMapper {
+  Long lockManagementGuard();
+
+  Integer lockAccountStatus(@Param("userId") long userId);
+
+  Integer accountStatus(@Param("userId") long userId);
+
+  int activeManagerCount();
+
+  void setAccountStatus(@Param("userId") long userId, @Param("status") int status);
+
+  List<String> roles(@Param("userId") long userId);
+
+  List<String> permissions(@Param("userId") long userId);
 
   List<Long> findAccountIds(@Param("email") String email);
 

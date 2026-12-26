@@ -1,0 +1,19 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE mapper PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN" "https://mybatis.org/dtd/mybatis-3-mapper.dtd">
+<mapper namespace="com.waygo.trip.mapper.TripBlockMapper">
+  <select id="lockSchedule" resultType="long">SELECT user_id FROM user_schedule_lock WHERE user_id=#{userId} FOR UPDATE</select>
+  <select id="affectedTrips" resultType="long">
+    SELECT t.id FROM trip t WHERE t.owner_id IN (#{first},#{second}) OR
+      (EXISTS(SELECT 1 FROM trip_participation p WHERE p.trip_id=t.id AND p.user_id=#{first})
+       AND EXISTS(SELECT 1 FROM trip_participation p WHERE p.trip_id=t.id AND p.user_id=#{second})) ORDER BY t.id
+  </select>
+  <select id="lockTrip" resultType="long">SELECT id FROM trip WHERE id=#{tripId} FOR UPDATE</select>
+  <update id="terminatePending">
+    UPDATE trip_application a JOIN trip t ON t.id=a.trip_id SET a.status=5,a.close_reason=3,a.resolved_at=UTC_TIMESTAMP(3)
+    WHERE a.status=1 AND ((a.user_id=#{first} AND t.owner_id=#{second}) OR (a.user_id=#{second} AND t.owner_id=#{first}))
+  </update>
+  <delete id="removeTerminated">
+    DELETE ca FROM current_application ca JOIN trip_application a ON a.id=ca.application_id JOIN trip t ON t.id=a.trip_id
+    WHERE a.status=5 AND a.close_reason=3 AND ((a.user_id=#{first} AND t.owner_id=#{second}) OR (a.user_id=#{second} AND t.owner_id=#{first}))
+  </delete>
+</mapper>

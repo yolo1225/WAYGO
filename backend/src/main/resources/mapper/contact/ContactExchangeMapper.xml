@@ -1,6 +1,9 @@
 <?xml version="1.0" encoding="UTF-8"?>
 <!DOCTYPE mapper PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN" "https://mybatis.org/dtd/mybatis-3-mapper.dtd">
 <mapper namespace="com.waygo.contact.mapper.ContactExchangeMapper">
+  <select id="lockAccountChanges" resultType="long">SELECT id FROM account_management_guard WHERE id=1 FOR UPDATE</select>
+  <select id="inactive" resultType="boolean">SELECT EXISTS(SELECT 1 FROM user_account WHERE id IN (#{one},#{two}) AND status&lt;&gt;1 FOR SHARE)</select>
+
   <select id="lockTrip" resultType="map">SELECT id,owner_id,status,departure_end FROM trip WHERE id=#{tripId} FOR UPDATE</select>
   <select id="currentParticipant" resultType="map">SELECT tp.id,tp.kind FROM current_participation cp JOIN trip_participation tp ON tp.id=cp.participation_id WHERE cp.trip_id=#{tripId} AND tp.user_id=#{userId} AND tp.ended_at IS NULL FOR UPDATE</select>
   <select id="lockPair" resultType="map">SELECT id FROM user_pair WHERE low_user_id=#{low} AND high_user_id=#{high} FOR UPDATE</select>
@@ -41,7 +44,7 @@
       CASE WHEN EXISTS(SELECT 1 FROM user_block b WHERE (b.actor_id=cc.sender_id AND b.target_id=cc.recipient_id) OR (b.actor_id=cc.recipient_id AND b.target_id=cc.sender_id)) THEN 1 ELSE 0 END AS blocked
     FROM contact_card cc JOIN contact_request cr ON cr.id=cc.request_id JOIN trip t ON t.id=cr.trip_id
       LEFT JOIN contact_card_secret s ON s.card_id=cc.id
-    WHERE cc.id=#{cardId} AND cc.recipient_id=#{userId}
+    WHERE cc.id=#{cardId} AND cc.recipient_id=#{userId} AND EXISTS(SELECT 1 FROM user_account a WHERE a.id=cc.sender_id AND a.status=1) AND EXISTS(SELECT 1 FROM user_account a WHERE a.id=cc.recipient_id AND a.status=1)
       AND EXISTS(SELECT 1 FROM current_participation cp WHERE cp.participation_id=cr.requester_participation_id)
       AND EXISTS(SELECT 1 FROM current_participation cp WHERE cp.participation_id=cr.recipient_participation_id)
   </select>
@@ -49,4 +52,6 @@
   <update id="invalidateCard">UPDATE contact_card SET invalidated_at=UTC_TIMESTAMP(3),invalid_reason=#{reason} WHERE id=#{cardId} AND invalidated_at IS NULL</update>
   <delete id="deleteSecret">DELETE FROM contact_card_secret WHERE card_id=#{cardId}</delete>
   <select id="blockExists" resultType="int">SELECT EXISTS(SELECT 1 FROM user_block WHERE (actor_id=#{first} AND target_id=#{second}) OR (actor_id=#{second} AND target_id=#{first}))</select>
+<select id="requestSnapshot" resultType="map">SELECT id,trip_id,requester_id,recipient_id FROM contact_request WHERE id=#{requestId}</select>
+<select id="cardSnapshot" resultType="map">SELECT id,request_id,sender_id FROM contact_card WHERE id=#{cardId}</select>
 </mapper>

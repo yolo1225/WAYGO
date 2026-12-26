@@ -1,0 +1,57 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE mapper PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN" "https://mybatis.org/dtd/mybatis-3-mapper.dtd">
+<mapper namespace="com.waygo.operations.mapper.ReportAdminMapper">
+  <select id="queue" resultType="map">
+    SELECT r.id,r.target_kind,r.status,r.created_at,a.admin_id AS assignee_id FROM report_case r
+    LEFT JOIN report_access a ON a.report_id=r.id WHERE 1=1
+    <if test="status != null">AND r.status=#{status}</if>
+    <if test="assignee != null">AND a.admin_id=#{assignee}</if>
+    <if test="unassigned != null"><choose><when test="unassigned">AND a.admin_id IS NULL</when><otherwise>AND a.admin_id IS NOT NULL</otherwise></choose></if>
+    <if test="before != null">AND r.id&lt;#{before}</if>
+    ORDER BY r.id DESC LIMIT #{limit}
+  </select>
+  <select id="handlers" resultType="map">
+    SELECT a.id,p.nickname FROM user_account a JOIN user_profile p ON p.user_id=a.id
+    WHERE a.status=1 AND EXISTS(SELECT 1 FROM user_role ur JOIN role_permission rp ON rp.role_id=ur.role_id
+      JOIN permission perm ON perm.id=rp.permission_id WHERE ur.user_id=a.id AND perm.code='REPORT_HANDLE')
+    <if test="after != null">AND a.id&gt;#{after}</if>
+    ORDER BY a.id ASC LIMIT #{limit}
+  </select>
+  <select id="lock" resultType="map">SELECT * FROM report_case WHERE id=#{id} FOR UPDATE</select>
+  <select id="assignee" resultType="java.lang.Long">SELECT admin_id FROM report_access WHERE report_id=#{id} FOR UPDATE</select>
+  <insert id="assign">
+    INSERT INTO report_access(report_id,admin_id,granted_by,created_at) VALUES(#{id},#{handler},#{actor},UTC_TIMESTAMP(3))
+    ON DUPLICATE KEY UPDATE admin_id=VALUES(admin_id),granted_by=VALUES(granted_by),created_at=VALUES(created_at)
+  </insert>
+  <insert id="action">
+    INSERT INTO report_action(report_id,actor_id,action_code,internal_note,public_result,assignee_id,created_at)
+    VALUES(#{id},#{actor},#{action},#{note,jdbcType=VARCHAR},#{result,jdbcType=VARCHAR},#{assignee,jdbcType=BIGINT},UTC_TIMESTAMP(3))
+  </insert>
+  <insert id="audit">
+    INSERT INTO admin_audit(actor_id,action_code,object_kind,object_id,change_summary,created_at)
+    VALUES(#{actor},#{action},'REPORT',#{id},CAST(#{summary} AS JSON),UTC_TIMESTAMP(3))
+  </insert>
+  <select id="evidence" resultType="map">SELECT position_no,source_id,CAST(snapshot AS CHAR) AS snapshot FROM report_evidence WHERE report_id=#{id} ORDER BY position_no</select>
+  <select id="actions" resultType="map">SELECT action_code,actor_id,created_at,internal_note,public_result,assignee_id FROM report_action WHERE report_id=#{id} ORDER BY created_at,id</select>
+  <update id="transition">
+    UPDATE report_case SET status=#{status},public_result=#{result,jdbcType=VARCHAR},updated_at=UTC_TIMESTAMP(3),
+      closed_at=CASE WHEN #{status}=3 THEN UTC_TIMESTAMP(3) ELSE closed_at END WHERE id=#{id}
+  </update>
+  <insert id="reserve">
+    INSERT INTO request_idempotency(user_id,route_key,idempotency_key,request_digest,expires_at)
+    VALUES(#{actor},#{route},#{key},#{digest},DATE_ADD(UTC_TIMESTAMP(3),INTERVAL 24 HOUR))
+    ON DUPLICATE KEY UPDATE idempotency_key=VALUES(idempotency_key)
+  </insert>
+  <select id="replay" resultType="map">
+    SELECT request_digest,CAST(result_summary AS CHAR) AS summary,expires_at&lt;=UTC_TIMESTAMP(3) AS expired
+    FROM request_idempotency WHERE user_id=#{actor} AND route_key=#{route} AND idempotency_key=#{key} FOR UPDATE
+  </select>
+  <update id="resetExpired">
+    UPDATE request_idempotency SET request_digest=#{digest},http_status=NULL,result_summary=NULL,expires_at=DATE_ADD(UTC_TIMESTAMP(3),INTERVAL 24 HOUR)
+    WHERE user_id=#{actor} AND route_key=#{route} AND idempotency_key=#{key}
+  </update>
+  <update id="complete">
+    UPDATE request_idempotency SET http_status=200,result_summary=CAST(#{summary} AS JSON)
+    WHERE user_id=#{actor} AND route_key=#{route} AND idempotency_key=#{key}
+  </update>
+</mapper>

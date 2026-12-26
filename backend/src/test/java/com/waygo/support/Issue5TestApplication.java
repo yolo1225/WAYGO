@@ -54,6 +54,90 @@ public final class Issue5TestApplication {
     }
     var clock = app.getBean(MutableClock.class);
     var json = new ObjectMapper();
+    // Fixture-only role setup, available exclusively in this token-protected loopback test
+    // launcher.
+    control.createContext(
+        "/report-permissions",
+        exchange -> {
+          try (exchange) {
+            if (!token.equals(exchange.getRequestHeaders().getFirst("X-Issue5-Control-Token"))) {
+              exchange.sendResponseHeaders(403, -1);
+              return;
+            }
+            if (!exchange.getRequestURI().getPath().equals("/report-permissions")) {
+              exchange.sendResponseHeaders(404, -1);
+              return;
+            }
+            if (!exchange.getRequestMethod().equals("POST")) {
+              exchange.sendResponseHeaders(405, -1);
+              return;
+            }
+            try {
+              var input = json.readTree(exchange.getRequestBody());
+              long user = Long.parseLong(input.required("userId").asText());
+              var requested = input.required("permissions");
+              if (input.has("operator") && !input.path("operator").isBoolean())
+                throw new IllegalArgumentException();
+              if (user < 1 || !requested.isArray()) throw new IllegalArgumentException();
+              var codes = new java.util.HashSet<String>();
+              for (var item : requested) {
+                if (!item.isString()
+                    || !java.util.Set.of(
+                            "REPORT_QUEUE_READ",
+                            "REPORT_ASSIGN",
+                            "REPORT_HANDLE",
+                            "USER_MANAGE",
+                            "TRIP_MANAGE",
+                            "PLACE_MANAGE")
+                        .contains(item.asText())) throw new IllegalArgumentException();
+                codes.add(item.asText());
+              }
+              var jdbc = app.getBean(org.springframework.jdbc.core.JdbcTemplate.class);
+              new org.springframework.transaction.support.TransactionTemplate(
+                      app.getBean(org.springframework.transaction.PlatformTransactionManager.class))
+                  .executeWithoutResult(
+                      status -> {
+                        if (jdbc.queryForObject(
+                                "SELECT COUNT(*) FROM user_account WHERE id=? AND status=1",
+                                Integer.class,
+                                user)
+                            != 1) throw new IllegalArgumentException();
+                        if (input.has("operator")) {
+                          if (input.path("operator").asBoolean())
+                            jdbc.update(
+                                "INSERT IGNORE INTO user_role(user_id,role_id) SELECT ?,id FROM role WHERE code='operator'",
+                                user);
+                          else
+                            jdbc.update(
+                                "DELETE ur FROM user_role ur JOIN role r ON r.id=ur.role_id WHERE ur.user_id=? AND r.code='operator'",
+                                user);
+                        }
+                        String role = "verify-report-" + user;
+                        jdbc.update(
+                            "INSERT INTO role(code) VALUES(?) ON DUPLICATE KEY UPDATE code=VALUES(code)",
+                            role);
+                        Long roleId =
+                            jdbc.queryForObject(
+                                "SELECT id FROM role WHERE code=?", Long.class, role);
+                        jdbc.update(
+                            "INSERT IGNORE INTO user_role(user_id,role_id) VALUES(?,?)",
+                            user,
+                            roleId);
+                        jdbc.update("DELETE FROM role_permission WHERE role_id=?", roleId);
+                        for (String code : codes)
+                          jdbc.update(
+                              "INSERT INTO role_permission(role_id,permission_id) SELECT ?,id FROM permission WHERE code=?",
+                              roleId,
+                              code);
+                      });
+              exchange.sendResponseHeaders(204, -1);
+            } catch (IllegalArgumentException error) {
+              exchange.sendResponseHeaders(400, -1);
+            } catch (Exception error) {
+              exchange.sendResponseHeaders(500, -1);
+            }
+          }
+        });
     control.createContext(
         "/clock",
         exchange -> {

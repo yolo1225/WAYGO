@@ -72,6 +72,7 @@ public class ContactExchangeServiceImpl implements ContactExchangeService {
   @Override
   @Transactional(isolation = Isolation.READ_COMMITTED)
   public ContactRequestResponse create(long userId, String tripText, String recipientText) {
+    mapper.lockAccountChanges();
     long tripId = parseId(tripText);
     long recipientId = parseId(recipientText);
     if (userId == recipientId) throw validation("recipientId", "不能向自己发起交换请求");
@@ -121,6 +122,7 @@ public class ContactExchangeServiceImpl implements ContactExchangeService {
   @Override
   @Transactional
   public ContactRequestResponse accept(long userId, String requestText) {
+    mapper.lockAccountChanges();
     Map<String, Object> request = lockRequest(requestText, userId);
     if (number(request, "status") != PENDING) stateChanged("请求状态已变化");
     ensureCurrent(request);
@@ -137,6 +139,7 @@ public class ContactExchangeServiceImpl implements ContactExchangeService {
   @Override
   @Transactional
   public ContactRequestResponse reject(long userId, String requestText) {
+    mapper.lockAccountChanges();
     Map<String, Object> request = lockRequest(requestText, userId);
     if (number(request, "status") != PENDING) stateChanged("请求状态已变化");
     ensureCurrent(request);
@@ -153,6 +156,7 @@ public class ContactExchangeServiceImpl implements ContactExchangeService {
   @Override
   @Transactional
   public ContactRequestResponse skip(long userId, String requestText) {
+    mapper.lockAccountChanges();
     Map<String, Object> request = lockRequest(requestText, userId);
     requireAccepted(request);
     int existing = decision(request, userId);
@@ -170,6 +174,7 @@ public class ContactExchangeServiceImpl implements ContactExchangeService {
   @Override
   @Transactional
   public ContactRequestResponse close(long userId, String requestText) {
+    mapper.lockAccountChanges();
     Map<String, Object> request = lockRequest(requestText, userId);
     if (!participant(request, userId)) throw missing();
     if (number(request, "status") == CLOSED) return getResponse(number(request, "id"));
@@ -189,6 +194,7 @@ public class ContactExchangeServiceImpl implements ContactExchangeService {
   @Transactional
   public ContactCardCreatedResponse share(
       long userId, String requestText, ContactCardRequest body) {
+    mapper.lockAccountChanges();
     long requestId = parseId(requestText);
     Map<String, Object> request = requireRequest(requestId, userId);
     requireAccepted(request);
@@ -246,7 +252,11 @@ public class ContactExchangeServiceImpl implements ContactExchangeService {
   @Override
   @Transactional
   public void withdraw(long userId, String cardText) {
+    mapper.lockAccountChanges();
     long cardId = parseId(cardText);
+    Map<String, Object> snapshot = first(mapper.cardSnapshot(cardId));
+    if (snapshot == null || number(snapshot, "sender_id") != userId) throw missing();
+    requireRequest(number(snapshot, "request_id"), userId);
     Map<String, Object> card = first(mapper.lockCard(cardId));
     if (card == null || number(card, "sender_id") != userId) throw missing();
     if (card.get("invalidated_at") != null) return;
@@ -305,6 +315,10 @@ public class ContactExchangeServiceImpl implements ContactExchangeService {
   }
 
   private Map<String, Object> requireRequest(long requestId, long userId) {
+    Map<String, Object> snapshot = first(mapper.requestSnapshot(requestId));
+    if (snapshot == null || !participant(snapshot, userId)) throw missing();
+    mapper.lockTrip(number(snapshot, "trip_id"));
+    relation.lockPair(number(snapshot, "requester_id"), number(snapshot, "recipient_id"));
     Map<String, Object> row = first(mapper.lockRequest(requestId));
     if (row == null || !participant(row, userId)) throw missing();
     return row;

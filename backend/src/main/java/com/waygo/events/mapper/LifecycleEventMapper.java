@@ -5,6 +5,11 @@ import org.apache.ibatis.annotations.Param;
 
 @Mapper
 public interface LifecycleEventMapper {
+  void createReportNotification(
+      @Param("recipientId") long recipientId,
+      @Param("reportId") long reportId,
+      @Param("eventId") long eventId);
+
   void createLifecycleEvent(@Param("type") String type, @Param("aggregateId") long aggregateId);
 
   long lastInsertedId();

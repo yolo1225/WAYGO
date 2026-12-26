@@ -126,9 +126,15 @@ public class AuthServiceImpl implements AuthService {
     mapper.markEmailVerified(userId);
   }
 
+  @Override
+  public boolean sessionActive(String token, long userId) {
+    return token != null && mapper.findActiveSessionUsers(digest(token)).contains(userId);
+  }
+
   @Transactional
   @Override
   public LoginResponse login(String email, String password, HttpServletRequest request) {
+    mapper.lockManagementGuard();
     List<AccountEntity> accounts = mapper.findLoginAccounts(normalizeEmail(email));
     AccountEntity account = accounts.isEmpty() ? null : accounts.getFirst();
     if (account == null
@@ -388,8 +394,8 @@ public class AuthServiceImpl implements AuthService {
         (String) row.get("email"),
         row.get("email_verified_at") != null,
         profile.nickname() != null && !profile.nickname().isBlank(),
-        List.of(),
-        List.of());
+        mapper.roles(userId),
+        mapper.permissions(userId));
   }
 
   private PublicProfileResponse projectProfile(Map<String, Object> row) {

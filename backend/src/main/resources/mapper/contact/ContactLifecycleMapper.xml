@@ -5,4 +5,11 @@
 <update id="invalidateRequestsForTrip">UPDATE contact_request SET status=6,invalidated_at=UTC_TIMESTAMP(3) WHERE trip_id=#{tripId} AND status IN (1,2)</update>
 <update id="invalidateParticipation">UPDATE contact_card cc JOIN contact_request cr ON cr.id=cc.request_id SET cc.invalidated_at=UTC_TIMESTAMP(3),cc.invalid_reason=2 WHERE (cr.requester_participation_id=#{participationId} OR cr.recipient_participation_id=#{participationId}) AND cc.invalidated_at IS NULL</update>
 <update id="invalidateRequestsForParticipation">UPDATE contact_request SET status=6,invalidated_at=UTC_TIMESTAMP(3) WHERE (requester_participation_id=#{participationId} OR recipient_participation_id=#{participationId}) AND status IN (1,2)</update>
+<sql id="pair">((cr.requester_id=#{first} AND cr.recipient_id=#{second}) OR (cr.requester_id=#{second} AND cr.recipient_id=#{first}))</sql>
+<update id="invalidatePairRequests">UPDATE contact_request cr SET cr.status=6,cr.invalidated_at=UTC_TIMESTAMP(3) WHERE <include refid="pair"/> AND cr.status IN (1,2)</update>
+<update id="invalidatePairCards">UPDATE contact_card cc JOIN contact_request cr ON cr.id=cc.request_id SET cc.invalidated_at=UTC_TIMESTAMP(3),cc.invalid_reason=5 WHERE <include refid="pair"/> AND cc.invalidated_at IS NULL</update>
+<delete id="deletePairSecrets">DELETE s FROM contact_card_secret s JOIN contact_card cc ON cc.id=s.card_id JOIN contact_request cr ON cr.id=cc.request_id WHERE <include refid="pair"/></delete>
+<update id="invalidateAccountRequests">UPDATE contact_request SET status=6,invalidated_at=UTC_TIMESTAMP(3) WHERE (requester_id=#{user} OR recipient_id=#{user}) AND status IN(1,2)</update>
+<update id="invalidateAccountCards">UPDATE contact_card SET invalidated_at=UTC_TIMESTAMP(3),invalid_reason=7 WHERE (sender_id=#{user} OR recipient_id=#{user}) AND invalidated_at IS NULL</update>
+<delete id="deleteAccountSecrets">DELETE s FROM contact_card_secret s JOIN contact_card c ON c.id=s.card_id WHERE c.sender_id=#{user} OR c.recipient_id=#{user}</delete>
 </mapper>

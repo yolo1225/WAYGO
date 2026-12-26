@@ -96,6 +96,9 @@ API 就绪应为 UP，随后 fixture 校验时钟端点的 `environment=issue5-t
 | issue5 | #8 关注额度、#9 同步未读、#10 群聊资格与生命周期，共 8 个浏览器场景 | 专用测试类路径 API、临时 MySQL、控制令牌和服务端可控 Clock，准备步骤见上 |
 | issue6 | #11 通知筛选、单条已读、批量已读和持久化 | 专用 `WAYGO_ISSUE6_API`，使用隔离 API；共享账号夹具控制环境按 Issue 5 准备步骤启动 |
 | issue12 | #12 请求同意/拒绝、单向分享、撤回、过期与无权读取 | 专用 `WAYGO_ISSUE12_API`，使用隔离 API；共享账号夹具控制环境按 Issue 5 准备步骤启动 |
+| issue13 | #13 旧私信可读、拉黑/解除与群消息屏蔽 | `WAYGO_ISSUE13_API`，复用上方隔离 API 和时钟环境 |
+| issue14 | #14 账号/行程/文字消息上下文举报、无目标反馈、本人详情与隔离 | `WAYGO_ISSUE14_API`，复用上方隔离 API 和时钟环境；测试及实现已接入，执行状态见覆盖矩阵 |
+| issue15 | #15 管理权限、分派改派、证据审计、处理状态及举报人通知 | `WAYGO_ISSUE15_API`，复用上方隔离 API 与控制令牌；测试类路径支持回环 `/report-permissions` 准备随机账号的案件权限，生产包不含此入口；执行状态见覆盖矩阵 |
 | design | 320 / 390 / 768 / 1440px 响应式视觉检查 | 使用请求拦截数据，本地手动执行，不证明真实后端行为 |
 
 all 不包含 Issue #1–#5 或 design。各 Issue 场景有自己的数据和断言，不保证每条都执行 Doctor。需要入口排查时单独运行 Doctor。
@@ -134,3 +137,7 @@ docker compose -p waygo-issue1 down
 - playwright.config.mjs 管理独占 Vite、Edge 和 trace，依赖锁文件与前端分开维护。
 - features/ 保存用户入口、业务操作、可观察结果及场景特有陷阱。公共环境说明只维护在本文件。
 - 分层测试覆盖与生命周期维护见项目测试文档，需求变化时同步更新文档和测试。工程门禁与业务测试的执行边界以根 AGENTS.md 为准。
+
+#16 独立入口：`run.ps1 issue16`，API 环境变量 `WAYGO_ISSUE16_API`，用例 issue16.spec.mjs，规则 I7-11/I7-12；依赖公共隔离测试启动器。执行状态见覆盖矩阵。
+
+#17 独立入口：`run.ps1 issue17`，`WAYGO_ISSUE17_API`，规则 I7-13/I7-14；用例 issue17.spec.mjs，复用隔离启动器（测试 operator 与 PLACE_MANAGE）。执行状态见覆盖矩阵。

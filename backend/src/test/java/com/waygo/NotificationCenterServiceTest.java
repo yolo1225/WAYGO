@@ -29,7 +29,8 @@ class NotificationCenterServiceTest {
           new ObjectMapper(),
           mock(com.waygo.events.service.NotificationEventService.class),
           mock(TripContactLifecycleService.class),
-          mock(TripChatLifecycleService.class));
+          mock(TripChatLifecycleService.class),
+          java.time.Clock.systemUTC());
 
   @Test
   void notificationCursorBindsAccountAndUnreadFilterAndCountRemainsGlobal() {

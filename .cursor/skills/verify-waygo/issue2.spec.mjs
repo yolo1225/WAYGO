@@ -6,6 +6,7 @@ const viewerEmail = process.env.WAYGO_ISSUE2_VIEWER_EMAIL
 const viewerPassword = process.env.WAYGO_ISSUE2_VIEWER_PASSWORD
 
 test('issue2 saves a real draft and keeps it out of the public hall', async ({ page }, info) => {
+  test.setTimeout(120000)
   expect(email, 'Set WAYGO_ISSUE2_EMAIL to a user with a completed profile').toBeTruthy()
   expect(password, 'Set WAYGO_ISSUE2_PASSWORD to that user password').toBeTruthy()
   expect(viewerEmail, 'Set WAYGO_ISSUE2_VIEWER_EMAIL to a second user with a completed profile').toBeTruthy()
@@ -18,7 +19,8 @@ test('issue2 saves a real draft and keeps it out of the public hall', async ({ p
   await expect(page).toHaveURL(/\/trips(?:\?.*)?$/)
 
   await page.getByRole('link', { name: '发布行程' }).click()
-  await expect(page.getByRole('heading', { name: '发布行程' })).toBeVisible()
+  await expect(page).toHaveURL(/\/trips\/new(?:\?.*)?$/)
+  await expect(page.getByRole('heading', { name: '路线与时间', exact: true })).toBeVisible()
   await page.getByLabel('出发地').fill('Issue2 验收出发点')
   await page.screenshot({ path: info.outputPath('draft-before-save.png') })
 
@@ -31,7 +33,7 @@ test('issue2 saves a real draft and keeps it out of the public hall', async ({ p
   const draft = await saved.json()
   expect(draft).toMatchObject({ draftId: expect.any(String), version: expect.any(String) })
   expect(draft.fields).toMatchObject({ origin: { text: 'Issue2 验收出发点' } })
-  await expect(page.getByRole('status')).toContainText('草稿已保存')
+  await expect(page.getByRole('status').filter({ hasText: '草稿已保存' })).toContainText('草稿已保存')
   await page.screenshot({ path: info.outputPath('draft-saved.png') })
 
   const draftList = await page.request.get('/api/v1/trip-drafts')

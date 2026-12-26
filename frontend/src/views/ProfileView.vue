@@ -17,6 +17,7 @@ const shortcuts = [
   { to: '/my-applications', label: '我的申请', icon: 'todo-list-o' },
   { to: '/messages', label: '消息', icon: 'chat-o' },
   { to: '/notifications', label: '通知', icon: 'bell' },
+  { to: '/profile/blocks', label: '黑名单', icon: 'closed-eye' },
   { to: '/my-reports', label: '举报与反馈', icon: 'shield-o' },
 ]
 async function logout() {
@@ -92,6 +93,41 @@ onMounted(loadProfile)
       class="profile-links"
       aria-label="个人功能"
     >
+      <RouterLink
+        v-if="session.profile?.permissions?.some(permission => ['REPORT_QUEUE_READ', 'REPORT_ASSIGN', 'REPORT_HANDLE'].includes(permission))"
+        class="profile-shortcut"
+        to="/admin/reports"
+      >
+        举报案件管理 →
+      </RouterLink>
+      <RouterLink
+        v-if="session.profile?.permissions?.includes('USER_MANAGE')"
+        class="profile-shortcut"
+        to="/admin/users"
+      >
+        用户管理 →
+      </RouterLink>
+      <RouterLink
+        v-if="session.profile?.permissions?.includes('TRIP_MANAGE')"
+        class="profile-shortcut"
+        to="/admin/trips"
+      >
+        行程管理 →
+      </RouterLink>
+      <RouterLink
+        v-if="session.profile?.permissions?.includes('PLACE_MANAGE')"
+        class="profile-shortcut"
+        to="/admin/places"
+      >
+        地点维护 →
+      </RouterLink>
+      <RouterLink
+        v-if="session.profile?.roles?.includes('operator')"
+        class="profile-shortcut"
+        to="/admin/statistics"
+      >
+        试点统计 →
+      </RouterLink>
       <RouterLink
         v-for="shortcut in shortcuts"
         :key="shortcut.to"

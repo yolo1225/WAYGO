@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { ref, watch } from 'vue'
+import { ref, watch, onMounted, onBeforeUnmount } from 'vue'
 import { apiClient } from '../api/client'
 import { apiError, useCollection } from '../composables/useCollection'
 import { useSessionStore } from '../stores/session'
@@ -12,13 +12,37 @@ interface Request {requestId:string;requesterId:string;recipientId:string;status
 const members=useCollection<Member>(()=>`/trips/${encodeURIComponent(props.tripId)}/members`)
 const requests=useCollection<Request>(()=>`/me/contact-requests?tripId=${encodeURIComponent(props.tripId)}`)
 const action=ref<{url:string;body?:object;title:string}|null>(null),busy=ref(false),error=ref(''),status=ref(''),cardKind=ref('WECHAT'),cardValue=ref(''),shareId=ref(''),revealed=ref<{kind:string;value:string}|null>(null)
-let key=''
-watch(()=>props.tripId,()=>{revealed.value=null;cardValue.value='';shareId.value='';action.value=null})
+let key='', revealGeneration=0
+watch(()=>props.tripId,()=>{revealGeneration++;revealed.value=null;cardValue.value='';shareId.value='';action.value=null})
 function confirm(url:string,title:string,body?:object){key=crypto.randomUUID();error.value='';action.value={url,title,body}}
 function share(){if(!cardValue.value.trim())return;confirm(`/contact-requests/${shareId.value}/cards`,'确认分享自己的联系方式？',{kind:cardKind.value,value:cardValue.value.trim(),confirmed:true})}
 async function execute(){if(!action.value||busy.value)return;busy.value=true;error.value='';try{const a=action.value;if(a.url.startsWith('/contact-cards/'))await apiClient.delete(a.url);else await apiClient.post(a.url,a.body,{headers:{'Idempotency-Key':key}});action.value=null;cardValue.value='';shareId.value='';revealed.value=null;status.value='操作已由服务端确认。';await requests.load()}catch(reason){error.value=apiError(reason,true)}finally{busy.value=false}}
-async function reveal(id:string){revealed.value=null;error.value='';try{revealed.value=(await apiClient.get(`/contact-cards/${id}`,{headers:{'Cache-Control':'no-store'}})).data}catch(reason){error.value=apiError(reason,true)}}
-const states:Record<string,string>={PENDING:'待同意',ACCEPTED:'已同意',REJECTED:'已拒绝',COMPLETED:'已完成',CLOSED:'已结束',INVALID:'已失效'}
+async function reveal(id:string){const request=++revealGeneration;revealed.value=null;error.value='';try{const response=await apiClient.get(`/contact-cards/${id}`,{headers:{'Cache-Control':'no-store'}});if(request===revealGeneration)revealed.value=response.data}catch(reason){if(request===revealGeneration)error.value=apiError(reason,true)}}
+let privacySocket: WebSocket | null=null, disposed=false, privacyConnecting=false
+function clearPrivate(){revealGeneration++;revealed.value=null;cardValue.value='';shareId.value='';action.value=null}
+function refreshPrivacy(){clearPrivate();void members.load();void requests.load()}
+async function connectPrivacy(){
+  if(disposed||privacyConnecting||privacySocket)return
+  privacyConnecting=true
+  try {
+    const csrf=await apiClient.get<{token:string}>('/auth/csrf')
+    if(disposed)return
+    const ws=new WebSocket(`${location.protocol==='https:'?'wss:':'ws:'}//${location.host}/ws/v1`)
+    privacySocket=ws
+    ws.onopen=()=>ws.send(JSON.stringify({type:'session.init',csrfToken:csrf.data.token}))
+    ws.onmessage=event=>{
+      if(disposed)return
+      try {const frame=JSON.parse(event.data);if((frame.type==='conversation.changed'&&!frame.conversationId)||frame.type==='notifications.changed')refreshPrivacy()}catch { clearPrivate() }
+    }
+    ws.onclose=()=>{privacySocket=null;clearPrivate()}
+  } catch { clearPrivate() }
+  finally { privacyConnecting=false }
+}
+function resumePrivacy(){refreshPrivacy();if(!privacySocket)void connectPrivacy()}
+function visibilityChanged(){if(document.visibilityState==='hidden')clearPrivate();else resumePrivacy()}
+onMounted(()=>{void connectPrivacy();window.addEventListener('focus',resumePrivacy);document.addEventListener('visibilitychange',visibilityChanged)})
+onBeforeUnmount(()=>{disposed=true;clearPrivate();privacySocket?.close();window.removeEventListener('focus',resumePrivacy);document.removeEventListener('visibilitychange',visibilityChanged)})
+const states:Record<string,string>={PENDING:'待同意',ACCEPTED:'已同意',REJECTED:'已拒绝',COMPLETED:'已完成',CLOSED:'已结束',INVALID:'已失效',INVALIDATED:'已失效'}
 function myDecision(item:Request){return item.requesterId===session.account?.userId?item.requesterDecision:item.recipientDecision}
 </script>
 <template>
@@ -48,7 +72,7 @@ function myDecision(item:Request){return item.requesterId===session.account?.use
       class="applicant"
     >
       <b>{{ member.nickname || `成员 #${member.userId}` }}</b><span class="badge">{{ member.role==='OWNER'?'发布者':'同行者' }}</span><button
-        v-if="member.userId!==session.account?.userId"
+        v-if="member.userId!==session.account?.userId && member.nickname != null"
         class="text-button"
         @click="confirm(`/trips/${tripId}/contact-requests`,'向这位同行者申请交换联系方式？',{recipientId:member.userId})"
       >

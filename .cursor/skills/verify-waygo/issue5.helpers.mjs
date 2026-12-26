@@ -61,7 +61,11 @@ export const test = base.extend({
       return actor
     }
     try {
-      await use({ create, time, advance: async instant => {
+      await use({ create, time, permissions: async (actor, permissions) => {
+        await check(await request.post(control + '/report-permissions', { headers, data: { userId: actor.id, permissions } }), 204)
+      }, operator: async (actor, enabled = true) => {
+        await check(await request.post(control + '/report-permissions', { headers, data: { userId: actor.id, permissions: [], operator: enabled } }), 204)
+      }, advance: async instant => {
         const result = await check(await request.post(control + '/clock', { headers, data: { instant } }))
         expect(Date.parse(result.instant)).toBe(Date.parse(instant))
       } })

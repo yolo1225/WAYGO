@@ -8,6 +8,26 @@ import org.apache.ibatis.annotations.Param;
 
 @Mapper
 public interface ConversationMapper {
+  Long lockAccountChanges();
+
+  boolean inactive(@Param("one") long one, @Param("two") long two);
+
+  List<Map<String, Object>> reportMessage(@Param("messageId") long messageId);
+
+  List<Map<String, Object>> reportVisible(
+      @Param("id") long id,
+      @Param("user") long user,
+      @Param("first") long first,
+      @Param("seq") long seq);
+
+  List<Map<String, Object>> reportContext(
+      @Param("id") long id,
+      @Param("user") long user,
+      @Param("first") long first,
+      @Param("edge") long edge,
+      @Param("forward") boolean forward,
+      @Param("limit") int limit);
+
   List<Map<String, Object>> conversation(@Param("id") long id);
 
   List<Map<String, Object>> lockConversation(@Param("id") long id);
@@ -95,4 +115,7 @@ public interface ConversationMapper {
   List<Map<String, Object>> participation(long participation);
 
   int revoke(long participation, Timestamp now);
+
+  void hideBlockedRecipients(
+      @Param("id") long id, @Param("seq") long seq, @Param("user") long user);
 }

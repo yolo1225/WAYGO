@@ -243,20 +243,26 @@ public abstract class Issue5IntegrationSupport {
     }
 
     public Reply write(String method, String path, Object body) throws Exception {
+      return write(method, path, body, UUID.randomUUID().toString());
+    }
+
+    public Reply write(String method, String path, Object body, String key) throws Exception {
       String csrf = get("/auth/csrf").expect(200).required("token").asText();
-      return request(method, path, body, csrf);
+      return request(method, path, body, csrf, key);
     }
 
     private Reply request(String method, String path, Object body, String csrf) throws Exception {
+      return request(method, path, body, csrf, UUID.randomUUID().toString());
+    }
+
+    private Reply request(String method, String path, Object body, String csrf, String key)
+        throws Exception {
       var request =
           HttpRequest.newBuilder(URI.create(base + "/api/v1" + path))
               .timeout(Duration.ofSeconds(15))
               .header("Origin", ORIGIN)
               .header("Content-Type", "application/json");
-      if (csrf != null)
-        request
-            .header("X-CSRF-Token", csrf)
-            .header("Idempotency-Key", UUID.randomUUID().toString());
+      if (csrf != null) request.header("X-CSRF-Token", csrf).header("Idempotency-Key", key);
       var response =
           http.send(
               request

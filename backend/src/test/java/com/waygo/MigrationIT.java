@@ -32,6 +32,11 @@ class MigrationIT {
         new JdbcTemplate(baseline.getConfiguration().getDataSource())
             .update(
                 "insert into user_account(email_normalized,password_hash,created_at) values ('fixture@example.invalid','unused',utc_timestamp())");
+        new JdbcTemplate(baseline.getConfiguration().getDataSource())
+            .update(
+                "INSERT INTO place(name,search_name) VALUES(?,?)",
+                "\u3000İ\t  Station\u00a0",
+                "legacy");
       }
       try (var app =
           new SpringApplicationBuilder(WaygoApplication.class)
@@ -43,6 +48,22 @@ class MigrationIT {
                   "--spring.datasource.password=" + db.getPassword())) {
         app.getBean(Flyway.class).validate();
         var jdbc = app.getBean(JdbcTemplate.class);
+        assertThat(
+                jdbc.queryForObject(
+                    "SELECT COUNT(*) FROM flyway_schema_history WHERE version='10' AND success=1",
+                    Integer.class))
+            .isOne();
+        assertThat(
+                jdbc.queryForObject(
+                    "SELECT character_maximum_length FROM information_schema.columns WHERE table_schema=database() AND table_name='place' AND column_name='search_name'",
+                    Integer.class))
+            .isEqualTo(360);
+        if (upgrade) {
+          assertThat(jdbc.queryForObject("SELECT name FROM place", String.class))
+              .isEqualTo("İ Station");
+          assertThat(jdbc.queryForObject("SELECT search_name FROM place", String.class))
+              .isEqualTo("i\u0307 station");
+        }
         assertThat(jdbc.queryForObject("select count(*) from trip_draft", Integer.class)).isZero();
         assertThat(
                 jdbc.queryForObject(

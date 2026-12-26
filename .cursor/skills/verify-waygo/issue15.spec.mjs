@@ -1,0 +1,90 @@
+import { expect } from '@playwright/test'
+import { test, read, write, check } from './issue5.helpers.mjs'
+
+async function select(actor, id) {
+  await actor.page.bringToFront()
+  await actor.page.goto(`/admin/reports?reportId=${id}`)
+  await expect(actor.page.getByRole('heading', { name: `案件 #${id}`, exact: true })).toBeVisible()
+}
+async function evidence(actor) {
+  await actor.page.bringToFront()
+  await actor.page.getByRole('button', { name: '查看证据（记录审计）', exact: true }).click()
+  await expect(actor.page.getByText('browser-private-report-reason', { exact: true })).toBeVisible()
+}
+async function assign(actor, id, handler) {
+  await select(actor, id)
+  // Other runs may have many handlers; load the existing candidate pagination.
+  while (await actor.page.getByRole('button', { name: '加载更多处理人', exact: true }).count()) {
+    const response = actor.page.waitForResponse(r => r.url().includes('/admin/report-handlers') && r.request().method() === 'GET')
+    await actor.page.getByRole('button', { name: '加载更多处理人', exact: true }).click()
+    await check(await response)
+  }
+  await actor.page.getByRole('combobox', { name: /^分派给/ }).selectOption(handler.id)
+  await actor.page.getByRole('button', { name: '分派 / 改派', exact: true }).click()
+  await expect(actor.page.getByRole('status').filter({ hasText: '已分派' })).toContainText('已分派')
+}
+
+test('#15 queue and assignment permissions do not expose evidence; reassignment revokes old handler', async ({ actors }) => {
+  const reporter = await actors.create('Issue15 举报人')
+  const assigner = await actors.create('Issue15 分派人')
+  const first = await actors.create('Issue15 原处理人')
+  const second = await actors.create('Issue15 新处理人')
+  await actors.permissions(assigner, ['REPORT_QUEUE_READ', 'REPORT_ASSIGN'])
+  await actors.permissions(first, ['REPORT_HANDLE'])
+  await actors.permissions(second, ['REPORT_HANDLE'])
+  const { reportId } = await write(reporter, 'POST', '/reports', { targetKind: 'FEEDBACK', reason: 'browser-private-report-reason' }, 201)
+  await reporter.page.goto('/admin/reports')
+  await expect(reporter.page.getByRole('heading', { name: '没有案件管理权限' })).toBeVisible()
+  await check(await reporter.context.request.get('/api/v1/admin/reports'), 403)
+  await assigner.page.goto('/profile')
+  await assigner.page.getByRole('link', { name: '举报案件管理 →', exact: true }).click()
+  await expect(assigner.page.getByRole('heading', { name: '举报案件管理', exact: true })).toBeVisible()
+  await assign(assigner, reportId, first)
+  await expect(assigner.page.getByRole('button', { name: '查看证据（记录审计）', exact: true })).toHaveCount(0)
+  await expect(assigner.page.getByText('browser-private-report-reason', { exact: true })).toHaveCount(0)
+  await select(first, reportId)
+  await evidence(first)
+  await assign(assigner, reportId, second)
+  await first.page.getByRole('button', { name: '查看证据（记录审计）', exact: true }).click()
+  await expect(first.page.getByRole('alert')).toContainText('不存在或你已无权访问')
+  await expect(first.page.getByText('browser-private-report-reason', { exact: true })).toHaveCount(0)
+  await select(second, reportId)
+  await evidence(second)
+  const details = await read(second, `/admin/reports/${reportId}`)
+  expect(details.actions.map(item => item.action)).toEqual(expect.arrayContaining(['ASSIGN', 'REASSIGN', 'READ_EVIDENCE']))
+  await actors.permissions(second, [])
+  await second.page.getByRole('button', { name: '刷新权限与案件', exact: true }).click()
+  await expect(second.page.getByRole('heading', { name: '没有案件管理权限' })).toBeVisible()
+  await expect(second.page.getByText('browser-private-report-reason', { exact: true })).toHaveCount(0)
+  await check(await second.context.request.get(`/api/v1/admin/reports/${reportId}`), 403)
+})
+
+test('#15 handling shows audit timeline and both public state notifications without internal notes', async ({ actors }) => {
+  const reporter = await actors.create('Issue15 进度举报人')
+  const handler = await actors.create('Issue15 处理人')
+  await actors.permissions(handler, ['REPORT_QUEUE_READ', 'REPORT_ASSIGN', 'REPORT_HANDLE'])
+  const { reportId } = await write(reporter, 'POST', '/reports', { targetKind: 'FEEDBACK', reason: 'browser-private-report-reason' }, 201)
+  await assign(handler, reportId, handler)
+  await evidence(handler)
+  await handler.page.getByLabel('内部备注', { exact: true }).fill('browser-internal-start')
+  await handler.page.getByRole('button', { name: '开始处理', exact: true }).click()
+  await expect(handler.page.getByRole('status').filter({ hasText: '已开始处理' })).toContainText('已开始处理')
+  expect((await read(reporter, `/me/reports/${reportId}`)).status).toBe('PROCESSING')
+  await evidence(handler)
+  await handler.page.getByLabel('内部备注', { exact: true }).fill('browser-internal-close')
+  await handler.page.getByLabel('公开处理结果', { exact: true }).fill('已完成公开核查')
+  await handler.page.getByRole('button', { name: '确认结案', exact: true }).click()
+  await expect(handler.page.getByRole('status').filter({ hasText: '已结案' })).toContainText('已结案')
+  const notices = (await read(reporter, '/notifications')).items.filter(item => item.reportId === reportId)
+  expect(notices).toHaveLength(2)
+  expect(notices.every(item => item.kind === 'REPORT_UPDATED')).toBe(true)
+  expect(JSON.stringify(notices)).not.toContain('browser-internal')
+  await reporter.page.goto('/notifications')
+  // Use the actual notification link, then assert the independent case page.
+  await reporter.page.getByRole('link', { name: `查看案件 #${reportId}`, exact: true }).first().click()
+  await expect(reporter.page.getByRole('heading', { name: `案件 #${reportId}`, exact: true })).toBeVisible()
+  await expect(reporter.page.getByText('已完成公开核查', { exact: true })).toBeVisible()
+  await expect(reporter.page.getByText(/browser-internal/)).toHaveCount(0)
+  await reporter.page.reload()
+  await expect(reporter.page.getByText('已完成公开核查', { exact: true })).toBeVisible()
+})

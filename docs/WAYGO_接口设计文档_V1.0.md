@@ -958,7 +958,7 @@ kind 为 DIRECT/GROUP，按本人最后可见活动倒序；群摘要另含 trip
 {"reportId":"701","status":"CLOSED","publicResult":"已完成核查"}
 ```
 
-START 将待处理转为处理中；CLOSE 关闭处理中案件并通知举报人。非法转换 STATE_CHANGED，内部备注仅对获授权人员可见。
+START 将待处理转为处理中；CLOSE 关闭处理中案件。两种状态变化均向举报人创建 REPORT_UPDATED 通知。非法转换 STATE_CHANGED，内部备注仅对获授权人员可见。
 
 ### `GET /admin/users`
 
@@ -1135,3 +1135,77 @@ START 将待处理转为处理中；CLOSE 关闭处理中案件并通知举报�
 - 现有 notification.trip_id 必填且没有 reportId。用户、消息或反馈案件的进度通知可能没有关联行程；持久化需支持可空行程引用和案件引用。
 - report_action.note 只有一个说明字段。处理接口需要分别保存内部备注和公开结果。管理操作原因也需要可追溯的存储，现有 admin_audit 仅记录操作者、动作、对象及时刻。
 - 数据库已初始化 operator 角色及六项功能权限。本版汇总统计读取采用该角色；案件证据仍须同时检查处理权限与案件授权。匿名 CSRF 上下文需由认证层支持，登录会话表只承载已登录用户。
+
+
+## #13 拉黑交互与读取契约补充
+
+- 用户资料和私信更多菜单提供拉黑入口，设置提供本人黑名单与解除入口。既有 PUT/DELETE `/me/blocks/{userId}` 路径保持不变。任一方向仍存在拉黑时，双向限制继续有效。
+- 新增 `GET /me/blocks`，资格为已登录且完成业务准入的本人，使用通用 limit/cursor 分页。按本人拉黑记录 ID 倒序返回 `items` 和 `nextCursor`。每项仅含 `userId`、`blockedAt`，不展开隐藏的公开资料。游标绑定当前用户与查询范围，不返回对方是否拉黑本人。解除后对应条目从本人列表移除。
+- 拉黑不撤销既有直接会话的历史读取资格。会话列表、文字历史分页及已读推进继续可用，仍按原可见性和读位规则计算预览及未读。发送和新建会话继续拒绝，联系方式卡片值不可读。前端显示「当前无法私信」，保留举报和本人解除入口。该例外不适用于共同群的被屏蔽消息。
+- 已确认同行的必要摘要仅包括路线、时间、集合点、状态、必要成员标识及角色和本人有权执行的操作，不展开对方昵称、头像、联系方式或社交入口。通过本人行程读取必要安排，不恢复公开详情访问。
+- 拉黑同事务终止双方关注、互为申请人与发布者的待审申请、交换请求和卡片授权。解除不恢复上述状态，不重置私信额度，也不恢复拉黑期间发送时已屏蔽的群消息。
+
+
+## #14–#17 已确认接口补充
+
+本节落实 [剩余 Ticket 已确认需求](WAYGO_Issue7_剩余Ticket需求确认.md)。既有端点路径、错误体、K 幂等键、ID 字符串与通用分页约定继续适用。下列接口设计尚待对应 Ticket 实现。
+
+### 举报与本人案件
+
+POST `/reports` 对原因去除首尾空白后校验 1–1000 个 Unicode 码点。举报本人账号、本人行程/消息及 SYSTEM/CARD 返回 400 VALIDATION_FAILED；不存在或提交时不可见的目标返回 404 NOT_FOUND。FEEDBACK 必须省略 targetId。只有他人 TEXT 可作消息目标；同一会话中前后各取最多两条最近的本人可见 TEXT，上下文可以包含本人文字，不能包含 SYSTEM/CARD 或越权消息。USER 快照限编号/公开昵称，TRIP 限编号/路线/出发窗口/状态，MESSAGE 限消息/会话/发送人编号、时间、普通文字和相对位置。普通文字不额外进行联系方式模式识别。
+
+案件与证据同事务保存。相同幂等键同内容返回原案件和首次响应，不重复创建证据；同键不同内容返回 IDEMPOTENCY_CONFLICT。不同键可再次举报同一目标。证据后续独立于原消息留存，举报人不能通过案件读取失权内容。
+
+新增 `GET /me/reports/{id}`，资格为会话本人，与 GET `/me/reports` 共用公开字段白名单。本人返回 200，例如 `{"reportId":"701","targetKind":"MESSAGE","status":"PROCESSING","createdAt":"2027-01-07T05:00:00Z","publicResult":null}`。他人案件或不存在统一 404 NOT_FOUND。通知深链按 reportId 直接读取详情，不依赖当前分页。
+
+START 和 CLOSE 均产生 REPORT_UPDATED，分派/改派不产生公开状态通知。通知仅含必要业务关联编号，不含原因、文字、内部备注或公开结果正文。用户通过本人详情读取公开结果。
+
+### 管理队列、分派与处理
+
+GET `/admin/reports` 增加 assigneeId 和 unassigned 布尔筛选。unassigned=true 仅未分派，false 仅已分派，省略不限制；assigneeId 与 unassigned 同时传入返回 VALIDATION_FAILED。默认案件 ID 倒序，游标绑定当前账号与全部筛选。摘要仅 reportId、targetKind、status、assigneeId、createdAt，不返回举报人、原因或证据。
+
+新增 `GET /admin/report-handlers`，资格为正常账号且 REPORT_ASSIGN，使用通用分页，按用户 ID 升序。返回 `{"items":[{"userId":"81","nickname":"处理员"}],"nextCursor":null}`，仅列出正常且具备 REPORT_HANDLE 的账号，不含邮箱。游标绑定当前账号及查询范围。
+
+PUT `/admin/reports/{id}/assignee` 每案只保留一个当前处理人，允许分派符合条件的本人。无分派权限 403 FORBIDDEN，目标处理人不可用 400 VALIDATION_FAILED，已关闭案件 409 STATE_CHANGED。重复分派同人安全返回且不重复审计。改派撤旧授权与建新授权同事务完成，不回退案件状态，也不把证据授权赋予分派者。
+
+GET `/admin/reports/{id}` 每次先记录证据访问审计，失败不返回详情。actions 按时间及记录 ID 稳定排序，字段为 action、actorId、createdAt、internalNote、publicResult，支持 ASSIGN、REASSIGN、READ_EVIDENCE、START、CLOSE。分派动作可含 assigneeId，其他不适用字段可空。仅当前获授权且具备 REPORT_HANDLE 的正常账号可读内部信息，包括结案后的案件详情。
+
+POST `/admin/reports/{id}/actions` 的 START/CLOSE 按 K 重放同一结果、审计和通知，不生成重复副作用；新键重复非法流转返回 STATE_CHANGED。改派与操作串行校验，旧处理人在改派提交后不再具有授权。结案必须有去首尾空白后 1–1000 个码点的 publicResult，internalNote 可空，最多 1000 个码点。结案与账号停用/行程取消为独立操作，不增加隐式处罚动作。
+
+### 账号停用、恢复与管理取消
+
+GET `/admin/users` 沿用 userId/status，GET `/admin/trips` 沿用 tripId/ownerId/status 精确筛选及通用分页，不新增邮箱或聊天原文查询。
+
+PUT `/admin/users/{id}/status` 要求理由去首尾空白后 1–1000 个码点。禁止停用本人或最后一个正常且具备 USER_MANAGE 的账号，返回 409 STATE_CHANGED；并发停用须在同一授权保护下检查该边界。同键请求按 K 重放，新键重复设置同状态返回当前状态，不重复状态变更审计及撤权。首次实际停用将会话、实时连接、该用户全部交换请求/卡片授权与密文一并处理，恢复不恢复旧授权。逐次读卡还须检查双方账号正常。
+
+停用者不能发起社交操作、被新申请或被接受为新成员，公开资料/行程对普通查询隐藏；已确认同行及其他成员必要安排保留。待审记录不自动终止，恢复后仍须按当前行程和申请规则判断。停用不变更用户拉黑及历史私信额度。
+
+POST `/admin/trips/{id}/cancel` 必须 confirmed=true 且有效理由。已取消或已自然过期，即使过期任务未执行，也返回 STATE_CHANGED；同一 K 的合法重试仍重放原成功结果。生命周期、内部审计与通知同事务，使用 TRIP_CANCELLED，不在用户通知中暴露管理理由、案件信息或举报人。
+
+### 地点维护与统计
+
+地点显示名称去首尾空白并合并连续空白；search_name 在此基础上按 Locale.ROOT 小写，启停项均参与唯一性校验，不自动合并近义词。PATCH 的名称与启用状态原子更新，至少一个字段，无实际变化不生成变更审计。停用地点不接受新选择；草稿发布须重新选择启用地点，编辑既有行程未变更的原地点可保留发布快照。
+
+统计日期固定采用试点时区 Asia/Shanghai，映射为当地 fromDate 零点至 toDate 次日零点的半开 UTC 窗口，按行程发布时间选批。缺失、无效日期或起止反向返回 VALIDATION_FAILED，不另设任意跨度上限。既定八字段响应形状保持不变。
+
+| 字段 | 已确认计算规则 |
+| --- | --- |
+| published | 本批已发布行程，包含暂停、取消、过期、发布者后来停用的记录，不含草稿 |
+| withApplications | 本批曾有落库申请的去重行程，撤回/拒绝/终止不扣除 |
+| everConfirmed | 本批曾有获批加入者的去重行程，排除仅发布者的参与，退出/取消不扣除 |
+| cancelled | 查询时已取消的本批行程 |
+| expired | 本批自然过期，包含时间已到但任务未处理者；取消者不因到时再计为过期 |
+| medianFirstConfirmationSeconds | 首次获批加入时刻减发布时间，按行程取样，单位秒；偶数样本中间两值平均，允许小数 |
+| repeatUserRate | 本批发布或曾确认加入至少两趟不同的行程的去重用户 / 本批全部发布者及曾确认加入者；同一行程重入只算一次 |
+| reportedTripRate | 本批曾被直接 TRIP 举报的去重行程 / published，重复举报只算一次，不要求案件已认定违规；其他目标类别不计 |
+
+各状态/历史事实可重叠。计数空集为 0，中位数无样本为 null，比率零分母为 null、非零分母的零分子为 0；比率数值区间 0–1，前端显示百分比。查询使用一致数据视图，不提供个人下钻。两年后清理案件不删除行程级被举报事实，历史回填只使用存量记录，页面明确历史覆盖起点，不宣称已清理数据完整。
+
+
+### #17 交付补充：目录与统计元信息
+
+`GET /places` 为已登录用户查询，仅返回启用地点 `{placeId,name}` 与 nextCursor；名称使用与管理端一致的 Unicode 空白合并及 Locale.ROOT 小写检索。目录游标绑定账号、关键词及页大小。发布表单可选择地点库或保留自定义文字，已选库地点按 placeId 保存，不转换为自由文本绕过停用校验。
+
+`GET /admin/statistics` 响应正文保持既定八字段。`X-Statistics-As-Of` 返回本次查询时刻的 UTC ISO 时间；`X-Report-Fact-Coverage-Start` 返回直接行程举报完整事实覆盖起点，无法确定时为 `unknown`。页面按 Asia/Shanghai 显示并提示起点之前仅有可回填的留存记录，不提供个人下钻。查询日期须在存储支持范围内，不另外限制区间天数。
+
+地点新建/编辑及审计、K 结果原子写入；POST 重放保持 201，PATCH 保持 200。停用项继续保留规范化名称；唯一性只按规范化文本比较，不因数据库默认不区分重音的排序规则额外合并名称。原地点未变更的已发布行程，修改其他字段或继续提交原 placeId 时保留其原库编号及文字快照。

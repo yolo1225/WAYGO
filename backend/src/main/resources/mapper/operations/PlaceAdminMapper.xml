@@ -1,0 +1,15 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE mapper PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN" "https://mybatis.org/dtd/mybatis-3-mapper.dtd">
+<mapper namespace="com.waygo.operations.mapper.PlaceAdminMapper">
+  <select id="list" resultType="map">SELECT id,name,enabled FROM place WHERE 1=1
+    <if test="q != null">AND LOCATE(#{q},search_name)&gt;0</if>
+    <if test="enabled != null">AND enabled=#{enabled}</if>
+    <if test="before != null">AND id&lt;#{before}</if> ORDER BY id DESC LIMIT #{limit}
+  </select>
+  <select id="lock" resultType="map">SELECT id,name,enabled FROM place WHERE id=#{id} FOR UPDATE</select>
+  <insert id="create">INSERT INTO place(name,search_name,enabled) VALUES(#{name},#{search},1)</insert>
+  <select id="lastId" resultType="long">SELECT LAST_INSERT_ID()</select>
+  <update id="update">UPDATE place SET name=#{name},search_name=#{search},enabled=#{enabled} WHERE id=#{id}</update>
+  <insert id="audit">INSERT INTO admin_audit(actor_id,action_code,object_kind,object_id,change_summary,created_at) VALUES(#{actor},'PLACE_UPDATED','PLACE',#{id},CAST(#{summary} AS JSON),UTC_TIMESTAMP(3))</insert>
+  <update id="complete">UPDATE request_idempotency SET http_status=#{status},result_summary=CAST(#{summary} AS JSON) WHERE user_id=#{actor} AND route_key=#{route} AND idempotency_key=#{key}</update>
+</mapper>

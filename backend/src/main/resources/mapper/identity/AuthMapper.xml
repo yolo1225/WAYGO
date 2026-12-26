@@ -224,4 +224,23 @@
     WHERE user_id=#{userId}
   </update>
 
+  <select id="roles" resultType="string">
+    SELECT DISTINCT r.code FROM user_role ur JOIN role r ON r.id=ur.role_id
+    JOIN user_account a ON a.id=ur.user_id AND a.status=1
+    WHERE ur.user_id=#{userId} ORDER BY r.code
+  </select>
+  <select id="permissions" resultType="string">
+    SELECT DISTINCT p.code FROM user_role ur JOIN role_permission rp ON rp.role_id=ur.role_id
+    JOIN permission p ON p.id=rp.permission_id JOIN user_account a ON a.id=ur.user_id AND a.status=1
+    WHERE ur.user_id=#{userId} ORDER BY p.code
+  </select>
+  <select id="lockManagementGuard" resultType="long">SELECT id FROM account_management_guard WHERE id=1 FOR UPDATE</select>
+  <select id="lockAccountStatus" resultType="java.lang.Integer">SELECT status FROM user_account WHERE id=#{userId} FOR UPDATE</select>
+  <select id="accountStatus" resultType="java.lang.Integer">SELECT status FROM user_account WHERE id=#{userId}</select>
+  <select id="activeManagerCount" resultType="int">
+    SELECT COUNT(*) FROM user_account a WHERE a.status=1 AND EXISTS(
+      SELECT 1 FROM user_role ur JOIN role_permission rp ON rp.role_id=ur.role_id JOIN permission p ON p.id=rp.permission_id
+      WHERE ur.user_id=a.id AND p.code='USER_MANAGE')
+  </select>
+  <update id="setAccountStatus">UPDATE user_account SET status=#{status} WHERE id=#{userId}</update>
 </mapper>

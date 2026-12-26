@@ -21,6 +21,18 @@ class NotificationEventServiceTest {
       new NotificationEventServiceImpl(mapper, eventPublisher);
 
   @Test
+  void reportNoticeContainsOnlyRecipientCaseAndEventReferences() {
+    when(mapper.lastInsertedId()).thenReturn(71L);
+    service.notifyReport(12L, 91L);
+    InOrder order = inOrder(mapper, eventPublisher);
+    order.verify(mapper).createLifecycleEvent("REPORT_UPDATED", 91L);
+    order.verify(mapper).lastInsertedId();
+    order.verify(mapper).createReportNotification(12L, 91L, 71L);
+    order.verify(eventPublisher).publishEvent(new NotificationChanged(List.of(12L)));
+    order.verifyNoMoreInteractions();
+  }
+
+  @Test
   void createsLifecycleEventBeforePersistingNotificationsForEachRecipient() {
     when(mapper.lastInsertedId()).thenReturn(71L);
 

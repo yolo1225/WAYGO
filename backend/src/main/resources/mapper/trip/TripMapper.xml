@@ -92,12 +92,13 @@
     LEFT JOIN group_membership gm ON gm.trip_id=t.id AND gm.user_id=#{viewerId} AND gm.revoked_at IS NULL
     LEFT JOIN trip_application ca ON ca.id=(SELECT app.id FROM trip_application app WHERE app.trip_id=t.id AND app.user_id=#{viewerId} ORDER BY app.id DESC LIMIT 1)
     WHERE t.id=#{tripId}
+      AND EXISTS (SELECT 1 FROM user_account a WHERE a.id=t.owner_id AND a.status=1)
       AND NOT EXISTS (SELECT 1 FROM user_block b WHERE
         (b.actor_id=#{viewerId} AND b.target_id=t.owner_id) OR (b.actor_id=t.owner_id AND b.target_id=#{viewerId}))
   </select>
 
   <select id="findPlace" resultType="map">
-    SELECT id,name FROM place WHERE id=#{placeId} AND enabled=1
+    SELECT id,name FROM place WHERE id=#{placeId} AND enabled=1 FOR SHARE
   </select>
 
   <select id="findTimeConflict" resultType="map">
@@ -128,7 +129,7 @@
           WHERE cp.trip_id=t.id AND tp.kind=2) AS remainingSeats,
       CAST(t.owner_id AS CHAR) AS ownerId,p.nickname,p.school,p.college,p.gender,p.avatar_key AS avatarKey
     FROM trip t JOIN user_profile p ON p.user_id=t.owner_id
-    WHERE t.status=1 AND t.paused=0 AND t.departure_end>UTC_TIMESTAMP(3)
+    WHERE EXISTS (SELECT 1 FROM user_account a WHERE a.id=t.owner_id AND a.status=1) AND t.status=1 AND t.paused=0 AND t.departure_end>UTC_TIMESTAMP(3)
       AND t.owner_id&lt;&gt;#{viewerId}
       AND NOT EXISTS (SELECT 1 FROM current_participation own_cp
         WHERE own_cp.trip_id=t.id AND own_cp.user_id=#{viewerId})
@@ -241,4 +242,6 @@
     WHERE cp.trip_id=#{tripId} AND p.ended_at IS NULL
     ORDER BY p.id LIMIT #{limit} OFFSET #{offset}
   </select>
+<select id="ownerId" resultType="java.lang.Long">SELECT owner_id FROM trip WHERE id=#{tripId}</select>
+  <select id="listPlaces" resultType="map">SELECT id,name FROM place WHERE enabled=1 <if test="q != null">AND LOCATE(#{q},search_name)&gt;0</if> ORDER BY id DESC LIMIT #{limit} OFFSET #{offset}</select>
 </mapper>

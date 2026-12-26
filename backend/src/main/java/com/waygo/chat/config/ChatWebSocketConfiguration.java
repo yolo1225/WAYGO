@@ -15,6 +15,11 @@ import org.springframework.web.socket.server.HandshakeInterceptor;
 @EnableWebSocket
 public class ChatWebSocketConfiguration implements WebSocketConfigurer {
   @org.springframework.transaction.event.TransactionalEventListener
+  public void accountStatusChanged(com.waygo.identity.dto.AccountStatusChanged event) {
+    if (event.disabled()) ChatWebSocketHandler.accountDisabled(event.userId());
+  }
+
+  @org.springframework.transaction.event.TransactionalEventListener
   public void relationshipChanged(com.waygo.relation.dto.RelationshipChanged event) {
     ChatWebSocketHandler.relationshipChanged(event.actorId(), event.targetId());
   }
@@ -45,7 +50,7 @@ public class ChatWebSocketConfiguration implements WebSocketConfigurer {
   @Override
   public void registerWebSocketHandlers(WebSocketHandlerRegistry registry) {
     registry
-        .addHandler(new ChatWebSocketHandler(conversations), "/ws/v1")
+        .addHandler(new ChatWebSocketHandler(conversations, auth), "/ws/v1")
         .addInterceptors(new SessionHandshakeInterceptor(auth))
         .setAllowedOrigins(publicOrigin);
   }
@@ -69,6 +74,12 @@ public class ChatWebSocketConfiguration implements WebSocketConfigurer {
       if (userId == null) {
         response.setStatusCode(org.springframework.http.HttpStatus.UNAUTHORIZED);
         return false;
+      }
+      var cookies = servlet.getServletRequest().getCookies();
+      if (cookies == null) return false;
+      for (var cookie : cookies) {
+        if (AuthService.SESSION_COOKIE.equals(cookie.getName()))
+          attributes.put("sessionToken", cookie.getValue());
       }
       attributes.put("userId", userId);
       attributes.put("csrfToken", auth.csrf(servlet.getServletRequest()).token());

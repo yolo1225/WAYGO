@@ -1,6 +1,9 @@
 <?xml version="1.0" encoding="UTF-8"?>
 <!DOCTYPE mapper PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN" "https://mybatis.org/dtd/mybatis-3-mapper.dtd">
 <mapper namespace="com.waygo.trip.mapper.ApplicationMapper">
+  <select id="lockAccountChanges" resultType="long">SELECT id FROM account_management_guard WHERE id=1 FOR UPDATE</select>
+  <select id="inactive" resultType="boolean">SELECT EXISTS(SELECT 1 FROM user_account WHERE id IN (#{one},#{two}) AND status&lt;&gt;1 FOR SHARE)</select>
+
   <select id="lockSchedule" resultType="long">SELECT user_id FROM user_schedule_lock WHERE user_id=#{userId} FOR UPDATE</select>
   <select id="trip" resultType="map">
     SELECT t.id,t.owner_id,t.status,t.paused,t.departure_start,t.departure_end,t.desired_companions,t.passenger_seats,t.travel_mode,
@@ -71,6 +74,7 @@
       CASE WHEN t.status=2 THEN 'CANCELLED' WHEN t.status=3 OR t.departure_end&lt;=UTC_TIMESTAMP(3) THEN 'EXPIRED' ELSE 'ACTIVE' END AS tripStatus,
       CAST(tp.id AS CHAR) AS participationId,CAST(gm.conversation_id AS CHAR) AS groupConversationId,CASE tp.end_reason WHEN 1 THEN 'LEFT' WHEN 2 THEN 'CANCELLED' WHEN 3 THEN 'EXPIRED' END AS endReason
     FROM trip_application a JOIN trip t ON t.id=a.trip_id LEFT JOIN trip_participation tp ON tp.application_id=a.id
+    LEFT JOIN group_membership gm ON gm.participation_id=tp.id
     WHERE a.user_id=#{userId} AND (#{status} IS NULL OR
       (CASE WHEN a.status=1 AND (t.status IN (2,3) OR t.departure_end&lt;=UTC_TIMESTAMP(3)) THEN 5 ELSE a.status END)=#{status})
     ORDER BY a.id DESC LIMIT #{limit} OFFSET #{offset}

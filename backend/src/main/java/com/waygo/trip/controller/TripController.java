@@ -45,6 +45,11 @@ public class TripController {
     return ResponseEntity.status(HttpStatus.CREATED).body(trips.createDraft(request.get("fields")));
   }
 
+  @GetMapping("/places")
+  public com.waygo.trip.dto.response.PlaceCatalogResponse places(HttpServletRequest request) {
+    return trips.listPlaces(request);
+  }
+
   @GetMapping("/trip-drafts")
   public TripDraftListResponse drafts(HttpServletRequest request) {
     return trips.listDrafts(request);

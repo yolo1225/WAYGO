@@ -1,16 +1,17 @@
 <script setup lang="ts">
 import { computed, nextTick, onBeforeUnmount, ref, watch } from 'vue'
-import { useRoute } from 'vue-router'
+import { useRoute, useRouter } from 'vue-router'
 import { apiClient } from '../api/client'
 import { apiError, useCollection } from '../composables/useCollection'
 import { timeLabel } from '../api/types'
 import { useSessionStore } from '../stores/session'
 import { useNotificationStore } from '../stores/notifications'
+import BlockActions from '../components/BlockActions.vue'
 import FeedbackState from '../components/FeedbackState.vue'
 import TripContacts from '../components/TripContacts.vue'
 interface Conversation { conversationId: string; kind: string; peerUserId?: string; unreadCount: number; lastVisibleMessage: { text?: string } | null; canSend: boolean; remainingDirectMessages: number | null; tripId?: string; readOnlyReason?: string }
 interface Message { messageId: string; seq: string; kind: string; senderId: string; text?: string; createdAt: string; systemCode?: string }
-const route = useRoute(), session = useSessionStore(), notifications = useNotificationStore()
+const route = useRoute(), router = useRouter(), session = useSessionStore(), notifications = useNotificationStore()
 const { items: conversations, loading, error, load, nextCursor } = useCollection<Conversation>(() => '/conversations')
 const id = computed(() => String(route.params.conversationId || ''))
 const current = computed(() => conversations.value.find(item => item.conversationId === id.value))
@@ -23,7 +24,7 @@ watch(() => current.value?.peerUserId, async peer => {
   try {
     const response = await apiClient.get<{ following: boolean }>(`/users/${peer}/relationship`)
     if (current.value?.peerUserId === peer) following.value = response.data.following
-  } catch (reason) { if (current.value?.peerUserId === peer) actionError.value = apiError(reason) }
+  } catch (reason) { if (current.value?.peerUserId === peer && (reason as { response?: { status?: number } }).response?.status !== 404) actionError.value = apiError(reason) }
   finally { if (current.value?.peerUserId === peer) relationshipLoading.value = false }
 }, { immediate: true })
 async function toggleFollow() {
@@ -177,9 +178,11 @@ onBeforeUnmount(() => { disposed = true; connectionGeneration++; generation++; s
               aria-label="返回会话列表"
             >
               ←
-            </RouterLink><div><h2>{{ current?.kind === 'GROUP' ? '行程群聊' : '同行私信' }}</h2><small>会话 #{{ id }}</small></div>
+            </RouterLink><div class="chat-identity">
+              <h2>{{ current?.kind === 'GROUP' ? '行程群聊' : '同行私信' }}</h2><small>会话 #{{ id }}</small>
+            </div>
             <button
-              v-if="current?.kind === 'DIRECT' && current.peerUserId"
+              v-if="current?.kind === 'DIRECT' && current.peerUserId && current.readOnlyReason !== '当前无法私信'"
               type="button"
               class="button outline"
               :disabled="followBusy || relationshipLoading"
@@ -187,6 +190,12 @@ onBeforeUnmount(() => { disposed = true; connectionGeneration++; generation++; s
             >
               {{ following ? '取消关注' : '关注' }}
             </button>
+            <BlockActions
+              v-if="current?.kind === 'DIRECT' && current.peerUserId"
+              :key="current.peerUserId"
+              :user-id="current.peerUserId"
+              @changed="syncMessages(true)"
+            />
           </header><div
             v-if="current?.tripId"
             class="chat-context"
@@ -231,6 +240,14 @@ onBeforeUnmount(() => { disposed = true; connectionGeneration++; generation++; s
                   :class="{ outgoing: message.senderId === session.account?.userId }"
                 >
                   <small>{{ message.senderId === session.account?.userId ? '我' : `成员 #${message.senderId}` }} · {{ timeLabel(message.createdAt) }}</small><p>{{ message.kind === 'CARD' ? '联系方式卡片需单独授权查看，当前页面不展开私密内容。' : message.text }}</p>
+                  <button
+                    v-if="message.kind === 'TEXT' && message.senderId !== session.account?.userId"
+                    type="button"
+                    class="text-button message-report"
+                    @click="router.push({ path: '/my-reports', query: { targetKind: 'MESSAGE', targetId: message.messageId } })"
+                  >
+                    举报这条消息
+                  </button>
                 </div>
               </template>
             </TransitionGroup>
@@ -286,5 +303,14 @@ onBeforeUnmount(() => { disposed = true; connectionGeneration++; generation++; s
   </section>
 </template>
 
+<style scoped>
+.message-report { min-height: 44px; margin-top: 4px; padding-inline: 4px; font-size: 12px; }
+</style>
 
 
+
+
+<style scoped>
+.chat-head { flex-wrap: wrap; }
+.chat-identity { flex: 1; min-inline-size: 90px; }
+</style>

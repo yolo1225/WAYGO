@@ -12,6 +12,10 @@ import java.util.Map;
 import tools.jackson.databind.JsonNode;
 
 public interface TripService {
+  com.waygo.trip.dto.response.PlaceCatalogResponse listPlaces(HttpServletRequest request);
+
+  TripMutationResponse cancelByAdministrator(long tripId, java.time.Instant now);
+
   Map<String, Object> notifications(long userId, HttpServletRequest request);
 
   Map<String, Object> markNotificationRead(String id, long userId);

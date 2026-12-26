@@ -5,6 +5,7 @@ import java.util.Map;
 
 /** Public boundary for lifecycle events and notifications. */
 public interface NotificationEventService {
+
   long createEvent(String type, long aggregateId);
 
   void notifyMembers(List<Map<String, Object>> members, long tripId, long eventId, String kind);

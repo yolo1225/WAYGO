@@ -3,13 +3,15 @@ package com.waygo.events.service.impl;
 import com.waygo.events.dto.NotificationChanged;
 import com.waygo.events.mapper.LifecycleEventMapper;
 import com.waygo.events.service.NotificationEventService;
+import com.waygo.events.service.ReportNotificationService;
 import java.util.List;
 import java.util.Map;
 import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.stereotype.Service;
 
 @Service
-public class NotificationEventServiceImpl implements NotificationEventService {
+public class NotificationEventServiceImpl
+    implements NotificationEventService, ReportNotificationService {
   private final LifecycleEventMapper mapper;
   private final ApplicationEventPublisher eventPublisher;
 
@@ -17,6 +19,13 @@ public class NotificationEventServiceImpl implements NotificationEventService {
       LifecycleEventMapper mapper, ApplicationEventPublisher eventPublisher) {
     this.mapper = mapper;
     this.eventPublisher = eventPublisher;
+  }
+
+  @Override
+  public void notifyReport(long userId, long reportId) {
+    long eventId = createEvent("REPORT_UPDATED", reportId);
+    mapper.createReportNotification(userId, reportId, eventId);
+    eventPublisher.publishEvent(new NotificationChanged(List.of(userId)));
   }
 
   public long createEvent(String type, long aggregateId) {

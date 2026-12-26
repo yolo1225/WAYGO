@@ -9,8 +9,13 @@ import ApplicationsView from '../views/ApplicationsView.vue'
 import MessagesView from '../views/MessagesView.vue'
 import NotificationsView from '../views/NotificationsView.vue'
 import ReportsView from '../views/ReportsView.vue'
+import BlocksView from '../views/BlocksView.vue'
 import ProfileView from '../views/ProfileView.vue'
 import UnavailableView from '../views/UnavailableView.vue'
+const AdminReportsView = () => import('../views/AdminReportsView.vue')
+const AdminModerationView = () => import('../views/AdminModerationView.vue')
+const AdminPlacesView = () => import('../views/AdminPlacesView.vue')
+const AdminStatisticsView = () => import('../views/AdminStatisticsView.vue')
 const guest = ['/login','/register','/reset-password','/forgot-password']
 const accountRoutes: Array<[string, string]> = [['/login', '登录'], ['/register', '注册'], ['/reset-password', '重置密码'], ['/forgot-password', '找回密码'], ['/profile/setup', '完善资料'], ['/profile/edit', '编辑个人资料']]
 export const routes: RouteRecordRaw[] = [
@@ -26,6 +31,12 @@ export const routes: RouteRecordRaw[] = [
   { path: '/messages/:conversationId?', component: MessagesView, meta: { title: '消息' } },
   { path: '/notifications', component: NotificationsView, meta: { title: '通知' } },
   { path: '/my-reports', component: ReportsView, meta: { title: '举报与反馈' } },
+  { path: '/admin/places', component: AdminPlacesView, meta: { title: '地点维护' } },
+  { path: '/admin/statistics', component: AdminStatisticsView, meta: { title: '试点统计' } },
+  { path: '/admin/users', component: AdminModerationView, meta: { title: '用户管理' } },
+  { path: '/admin/trips', component: AdminModerationView, meta: { title: '行程管理' } },
+  { path: '/admin/reports', component: AdminReportsView, meta: { title: '举报案件管理' } },
+  { path: '/profile/blocks', component: BlocksView, meta: { title: '黑名单' } },
   { path: '/profile', component: ProfileView, meta: { title: '个人资料' } },
   { path: '/admin/:pathMatch(.*)*', component: UnavailableView, meta: { title: '页面不可用' } },
   { path: '/:pathMatch(.*)*', component: UnavailableView, meta: { title: '页面不存在' } },

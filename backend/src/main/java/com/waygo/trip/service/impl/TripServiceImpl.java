@@ -186,6 +186,7 @@ public class TripServiceImpl implements TripService {
   private final NotificationEventService events;
   private final TripContactLifecycleService contacts;
   private final TripChatLifecycleService chat;
+  private final java.time.Clock clock;
 
   @Autowired
   public TripServiceImpl(
@@ -194,13 +195,15 @@ public class TripServiceImpl implements TripService {
       ObjectMapper json,
       NotificationEventService events,
       TripContactLifecycleService contacts,
-      TripChatLifecycleService chat) {
+      TripChatLifecycleService chat,
+      java.time.Clock clock) {
     this.mapper = mapper;
     this.auth = auth;
     this.json = json;
     this.events = events;
     this.contacts = contacts;
     this.chat = chat;
+    this.clock = clock;
   }
 
   @Transactional
@@ -351,6 +354,27 @@ public class TripServiceImpl implements TripService {
     List<TripSummaryResponse> items = rows.stream().limit(limit).map(this::summary).toList();
     String nextCursor = hasMore ? encodeCursor(offset + limit, cursorBinding) : null;
     return new TripListResponse(items, nextCursor);
+  }
+
+  @Override
+  public com.waygo.trip.dto.response.PlaceCatalogResponse listPlaces(HttpServletRequest request) {
+    long user = requireUser();
+    String q = cleanQuery(request.getParameter("q"));
+    if (q != null) q = searchText(q);
+    int limit = parsePositiveInteger(request.getParameter("limit"), DEFAULT_PAGE_SIZE, "limit");
+    if (limit > MAX_PAGE_SIZE) throw validation("limit", "每页最多 100 条");
+    String binding = "places:" + user + ":" + q + ":" + limit;
+    int offset = parseCursor(request.getParameter("cursor"), binding);
+    var rows = mapper.listPlaces(q, limit + 1, offset);
+    return new com.waygo.trip.dto.response.PlaceCatalogResponse(
+        rows.stream()
+            .limit(limit)
+            .map(
+                row ->
+                    new com.waygo.trip.dto.response.PlaceCatalogResponse.Item(
+                        row.get("id").toString(), (String) row.get("name")))
+            .toList(),
+        rows.size() > limit ? encodeCursor(offset + limit, binding) : null);
   }
 
   @Override
@@ -510,6 +534,30 @@ public class TripServiceImpl implements TripService {
     if (number(row, "ownerId") != userId)
       throw new ApiError(ApiStatus.FORBIDDEN, "FORBIDDEN", "无权操作该行程");
     ensureActive(row);
+    return cancelLocked(tripId, row, false);
+  }
+
+  @Override
+  @Transactional
+  public TripMutationResponse cancelByAdministrator(long tripId, Instant now) {
+    Long owner = mapper.ownerId(tripId);
+    if (owner == null) throw new ApiError(ApiStatus.NOT_FOUND, "NOT_FOUND", "行程不存在");
+    mapper.lockSchedule(owner);
+    var row = one(mapper.findTripForUpdate(tripId));
+    Object end = row.get("departureEnd");
+    // Recheck after waiting for schedule/trip locks, rather than using a stale request timestamp.
+    Instant lockedAt = clock.instant();
+    if (lockedAt.isAfter(now)) now = lockedAt;
+    Instant deadline =
+        end instanceof java.util.Date date
+            ? date.toInstant()
+            : ((LocalDateTime) end).toInstant(ZoneOffset.UTC);
+    if (number(row, "status") != 1 || !deadline.isAfter(now)) throw stateChanged("行程已终止或过期");
+    return cancelLocked(tripId, row, true);
+  }
+
+  private TripMutationResponse cancelLocked(
+      long tripId, Map<String, Object> row, boolean notifyOwner) {
     long version = number(row, "version");
     List<Map<String, Object>> members = mapper.currentMembers(tripId);
     List<Map<String, Object>> pendingRows = mapper.pendingApplications(tripId);
@@ -524,6 +572,7 @@ public class TripServiceImpl implements TripService {
     if (mapper.cancelTrip(tripId, version) != 1) throw stateChanged("行程状态已变化，请刷新后重试");
     chat.tripEnded(tripId, false);
     long eventId = events.createEvent("TRIP_CANCELLED", tripId);
+    if (notifyOwner) events.notifyUser(number(row, "ownerId"), tripId, eventId, "TRIP_CANCELLED");
     events.notifyMembers(members, tripId, eventId, "TRIP_CANCELLED");
     for (Map<String, Object> pending : pendingRows)
       events.notifyUser(number(pending, "userId"), tripId, eventId, "TRIP_CANCELLED");
@@ -570,7 +619,21 @@ public class TripServiceImpl implements TripService {
                 || request.has("passengerSeats"));
     if (hasMembers && critical) throw stateChanged("已有确认成员，只能修改备注和费用说明");
     JsonNode merged = lifecycleFields(row, request);
+    java.util.Set<String> preserved = new java.util.HashSet<>();
+    for (String field : java.util.List.of("origin", "destination")) {
+      JsonNode change = request == null ? null : request.get(field);
+      Object previousId = row.get(field + "PlaceId");
+      if (change == null
+          || (previousId != null
+              && change.isObject()
+              && !change.has("text")
+              && change.path("placeId").asText().equals(previousId.toString()))) {
+        ((ObjectNode) merged).putObject(field).put("text", String.valueOf(row.get(field + "Text")));
+        preserved.add(field);
+      }
+    }
     Map<String, Object> fields = validateTrip(merged);
+    for (String field : preserved) fields.put(field + "PlaceId", row.get(field + "PlaceId"));
     if (!hasMembers) {
       boolean conflict =
           mapper
@@ -820,7 +883,8 @@ public class TripServiceImpl implements TripService {
     JsonNode id = value.get("placeId");
     JsonNode text = value.get("text");
     if (id != null && !id.isNull()) {
-      placeInput(value, field);
+      if (!id.isString() || text != null && !text.isNull()) throw validation(field, "地点格式无效");
+      parseId(id.asText());
       return;
     }
     if (text == null || text.isNull()) return;
@@ -1005,7 +1069,7 @@ public class TripServiceImpl implements TripService {
   }
 
   private static String searchText(String value) {
-    return value.trim().replaceAll("\\s+", " ").toLowerCase(Locale.ROOT);
+    return value.replaceAll("[\\p{javaWhitespace}\\p{Z}]+", " ").strip().toLowerCase(Locale.ROOT);
   }
 
   private static String instant(Object value) {

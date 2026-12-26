@@ -6,11 +6,11 @@
 
 ## How to get to it (user POV)
 
-使用「主导航」中的「发现」「行程」「消息」「我的」。品牌链接 WAYGO 也前往发现行程。
+已登录用户使用导航中的「发现」「行程」「消息」「我的」。访客登录页隐藏这些导航，可从分享链接或受保护地址进入登录流程。
 
 ## Driving it with Playwright
 
-运行 `& ./.cursor/skills/verify-waygo/run.ps1 'protected navigation'`。当前脚本点击「行程」「我的」「发现」，检查 redirect 保留为 /my-trips、/profile、/trips。消息和品牌入口如需验收，应补充独立断言。
+运行 `& ./.cursor/skills/verify-waygo/run.ps1 'protected navigation'`。脚本访问 /my-trips、/profile、/trips 深链，检查登录 redirect 保留原目标。消息和品牌入口如需验收，应补充独立断言。
 
 ## Gotchas
 

@@ -1,0 +1,20 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE mapper PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN" "https://mybatis.org/dtd/mybatis-3-mapper.dtd">
+<mapper namespace="com.waygo.operations.mapper.PilotStatisticsMapper">
+  <select id="coverageStart" resultType="string">SELECT JSON_UNQUOTE(setting_value) FROM app_setting WHERE setting_key='trip_report_fact_coverage_start'</select>
+  <select id="cohort" resultType="map">
+    SELECT t.id,t.status,(t.status&lt;&gt;2 AND (t.status=3 OR t.departure_end&lt;=#{now})) AS expired,
+      EXISTS(SELECT 1 FROM trip_application a WHERE a.trip_id=t.id) AS applied,
+      TIMESTAMPDIFF(MICROSECOND,t.created_at,(SELECT MIN(p.joined_at) FROM trip_participation p WHERE p.trip_id=t.id AND p.kind=2))/1000000.0 AS first_seconds,
+      EXISTS(SELECT 1 FROM trip_report_fact f WHERE f.trip_id=t.id) AS reported
+    FROM trip t WHERE t.created_at&gt;=#{from} AND t.created_at&lt;#{until}
+  </select>
+  <select id="participants" resultType="map">
+    SELECT DISTINCT v.user_id,v.trip_id FROM (
+      SELECT t.owner_id AS user_id,t.id AS trip_id FROM trip t WHERE t.created_at&gt;=#{from} AND t.created_at&lt;#{until}
+      UNION
+      SELECT p.user_id,p.trip_id FROM trip_participation p JOIN trip t ON t.id=p.trip_id
+      WHERE p.kind=2 AND t.created_at&gt;=#{from} AND t.created_at&lt;#{until}
+    ) v
+  </select>
+</mapper>

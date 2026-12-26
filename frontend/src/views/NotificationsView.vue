@@ -92,23 +92,33 @@ async function readAll() {
       v-else
       class="surface"
     >
-      <button
+      <template
         v-for="item in items"
         :key="item.notificationId"
-        class="notification"
-        :class="{ 'unread-row': !item.readAt }"
-        :disabled="busy"
-        @click="open(item)"
       >
-        <span
-          class="symbol"
-          aria-hidden="true"
-        >↗</span><div><p><b>{{ labels[item.kind] || '你有一条新的业务通知' }}</b><time>{{ dateLabel(item.createdAt) }} {{ timeLabel(item.createdAt) }}</time></p><small v-if="item.tripId || item.applicationId || item.reportId">{{ item.tripId ? `行程 ${item.tripId}` : '' }}{{ item.applicationId ? ` · 申请 ${item.applicationId}` : '' }}{{ item.reportId ? ` · 举报 ${item.reportId}` : '' }}</small><small v-else>查看通知详情</small></div><span
-          v-if="!item.readAt"
-          class="unread"
-          aria-label="未读"
-        />
-      </button>
+        <button
+          class="notification"
+          :class="{ 'unread-row': !item.readAt }"
+          :disabled="busy"
+          @click="open(item)"
+        >
+          <span
+            class="symbol"
+            aria-hidden="true"
+          >↗</span><div><p><b>{{ labels[item.kind] || '你有一条新的业务通知' }}</b><time>{{ dateLabel(item.createdAt) }} {{ timeLabel(item.createdAt) }}</time></p><small v-if="item.tripId || item.applicationId || item.reportId">{{ item.tripId ? `行程 ${item.tripId}` : '' }}{{ item.applicationId ? ` · 申请 ${item.applicationId}` : '' }}{{ item.reportId ? ` · 举报 ${item.reportId}` : '' }}</small><small v-else>查看通知详情</small></div><span
+            v-if="!item.readAt"
+            class="unread"
+            aria-label="未读"
+          />
+        </button>
+        <RouterLink
+          v-if="item.reportId"
+          class="text-button"
+          :to="{ path: '/my-reports', query: { reportId: item.reportId } }"
+        >
+          查看案件 #{{ item.reportId }}
+        </RouterLink>
+      </template>
     </div>
     <button
       v-if="nextCursor"

@@ -7,9 +7,11 @@ import { useSessionStore } from '../stores/session'
 import ConfirmDialog from '../components/ConfirmDialog.vue'
 import FeedbackState from '../components/FeedbackState.vue'
 import SlidePanel from '../components/SlidePanel.vue'
+import PlacePicker from '../components/PlacePicker.vue'
 const route = useRoute(), router = useRouter()
 const session = useSessionStore()
 const form = reactive({ origin: '', destination: '', timeMode: 'WINDOW', departureStart: '', departureEnd: '', arrivalDeadline: '', travelMode: 'TAXI', desiredCompanions: 2, passengerSeats: 2, notes: '', costNotes: '' })
+const placeIds = reactive({ origin: '', destination: '' })
 const editing = computed(() => !!route.params.id)
 const loading = ref(false), busy = ref(false), error = ref(''), status = ref(''), confirming = ref(false), locked = ref(false), loadFailed = ref(false)
 const draftId = ref(''), version = ref('')
@@ -20,11 +22,12 @@ const leaveTarget = ref('')
 let resolveLeave: ((allow: boolean) => void) | undefined
 const isDirty = computed(() => savedForm.value !== '' && JSON.stringify(fields()) !== savedForm.value)
 let key = '', snapshot = '', generation = 0, savedDraftFields = '', allowLeave = false
-function fields() { return { origin: { text: form.origin.trim() }, destination: { text: form.destination.trim() }, timeMode: form.timeMode, departureStart: form.departureStart ? form.departureStart + ':00+08:00' : null, departureEnd: (form.timeMode === 'EXACT' ? form.departureStart : form.departureEnd) ? (form.timeMode === 'EXACT' ? form.departureStart : form.departureEnd) + ':00+08:00' : null, arrivalDeadline: form.timeMode === 'ARRIVE_BY' && form.arrivalDeadline ? form.arrivalDeadline + ':00+08:00' : null, travelMode: form.travelMode, desiredCompanions: form.desiredCompanions, passengerSeats: form.travelMode === 'HAS_CAR' ? form.passengerSeats : null, notes: form.notes, costNotes: form.costNotes } }
+function fields() { return { origin: placeIds.origin ? { placeId: placeIds.origin } : { text: form.origin.trim() }, destination: placeIds.destination ? { placeId: placeIds.destination } : { text: form.destination.trim() }, timeMode: form.timeMode, departureStart: form.departureStart ? form.departureStart + ':00+08:00' : null, departureEnd: (form.timeMode === 'EXACT' ? form.departureStart : form.departureEnd) ? (form.timeMode === 'EXACT' ? form.departureStart : form.departureEnd) + ':00+08:00' : null, arrivalDeadline: form.timeMode === 'ARRIVE_BY' && form.arrivalDeadline ? form.arrivalDeadline + ':00+08:00' : null, travelMode: form.travelMode, desiredCompanions: form.desiredCompanions, passengerSeats: form.travelMode === 'HAS_CAR' ? form.passengerSeats : null, notes: form.notes, costNotes: form.costNotes } }
 function local(value: unknown) { return typeof value === 'string' ? new Date(new Date(value).getTime() + 8 * 3600000).toISOString().slice(0, 16) : '' }
 async function initialize() {
   const current = ++generation
   loading.value = true; error.value = ''; status.value = ''; loadFailed.value = false; locked.value = false; draftId.value = String(route.query.draftId || ''); version.value = ''
+  placeIds.origin = ''; placeIds.destination = ''
   Object.assign(form, { origin: '', destination: '', timeMode: 'WINDOW', departureStart: '', departureEnd: '', arrivalDeadline: '', travelMode: 'TAXI', desiredCompanions: 2, passengerSeats: 2, notes: '', costNotes: '' })
   try {
     if (editing.value || draftId.value) {
@@ -32,7 +35,8 @@ async function initialize() {
       if (current !== generation) return
       const values = editing.value ? data : data.fields
       version.value = data.version; locked.value = editing.value && data.confirmedCount > 0
-      Object.assign(form, { ...values, origin: values.origin?.text || '', destination: values.destination?.text || '', departureStart: local(values.departureStart), departureEnd: local(values.departureEnd), arrivalDeadline: local(values.arrivalDeadline), notes: values.notes || '', costNotes: values.costNotes || '' })
+      placeIds.origin = values.origin?.placeId || ''; placeIds.destination = values.destination?.placeId || ''
+      Object.assign(form, { ...values, origin: values.origin?.text || (placeIds.origin ? `地点 #${placeIds.origin}` : ''), destination: values.destination?.text || (placeIds.destination ? `地点 #${placeIds.destination}` : ''), departureStart: local(values.departureStart), departureEnd: local(values.departureEnd), arrivalDeadline: local(values.arrivalDeadline), notes: values.notes || '', costNotes: values.costNotes || '' })
       savedDraftFields = JSON.stringify(fields())
     }
   } catch (reason) { if (current === generation) { error.value = apiError(reason, true); loadFailed.value = true } }
@@ -166,17 +170,21 @@ async function publish() {
             :disabled="locked || busy"
             class="fields"
           >
-            <label>出发地<input
+            <PlacePicker
               v-model="form.origin"
-              required
-              maxlength="120"
-              placeholder="例如学校南门"
-            ></label><label>目的地<input
+              v-model:place-id="placeIds.origin"
+              label="出发地"
+              field="origin"
+              :disabled="locked || busy"
+            />
+            <PlacePicker
               v-model="form.destination"
-              required
-              maxlength="120"
-              placeholder="填写集合后的目的地"
-            ></label><label class="field-wide">时间安排<select v-model="form.timeMode"><option value="EXACT">准时出发</option><option value="WINDOW">时间窗口</option><option value="ARRIVE_BY">需在指定时间前到达</option></select></label><label>最早出发<input
+              v-model:place-id="placeIds.destination"
+              label="目的地"
+              field="destination"
+              :disabled="locked || busy"
+            />
+            <label class="field-wide">时间安排<select v-model="form.timeMode"><option value="EXACT">准时出发</option><option value="WINDOW">时间窗口</option><option value="ARRIVE_BY">需在指定时间前到达</option></select></label><label>最早出发<input
               v-model="form.departureStart"
               type="datetime-local"
               required

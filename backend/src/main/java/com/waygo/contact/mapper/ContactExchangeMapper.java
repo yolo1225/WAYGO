@@ -7,6 +7,10 @@ import org.apache.ibatis.annotations.Param;
 
 @Mapper
 public interface ContactExchangeMapper {
+  Long lockAccountChanges();
+
+  boolean inactive(@Param("one") long one, @Param("two") long two);
+
   List<Map<String, Object>> lockTrip(@Param("tripId") long tripId);
 
   List<Map<String, Object>> currentParticipant(
@@ -68,4 +72,8 @@ public interface ContactExchangeMapper {
   int deleteSecret(@Param("cardId") long cardId);
 
   int blockExists(@Param("first") long first, @Param("second") long second);
+
+  List<Map<String, Object>> requestSnapshot(@Param("requestId") long requestId);
+
+  List<Map<String, Object>> cardSnapshot(@Param("cardId") long cardId);
 }

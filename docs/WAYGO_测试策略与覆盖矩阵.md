@@ -303,3 +303,341 @@ mvn -B -pl backend "-Dtest=ArchitectureTest,JavaConventionTest" "-Dit.test=Conve
 - `NotificationCenterServiceTest` 2/2、`NotificationEventServiceTest` 2/2、`NotificationCenterIT` 7/7 全部通过，无失败、错误或跳过。命令：`mvn -B -pl backend -Dapi.version=1.44 -Dtest=NotificationCenterServiceTest,NotificationEventServiceTest,NotificationCenterIT test`，执行前清除当前进程 PATH 的 Unicode 格式控制字符。日志：`target/issue11-tests.log`。
 - `run.ps1 issue6` 浏览器用例 1/1 通过，覆盖通知列表、未读筛选、单条和边界批量已读、刷新持久化。日志：`target/issue11-browser-tests.log`；截图与 Trace：`target/waygo-verification/9fd17cb6-e063-43c7-b508-b38d07b489a2/`。
 - 本轮未运行 #3、#4 全量关联回归；通过范围仅限以上现有用例。
+
+
+## #13 需求确认与待补覆盖
+
+依据 PRD §7.1、接口设计的 #13 补充及数据库 §4.3。以下为已确认预期，测试尚待编写，未执行验收。按整个 Ticket 补齐测试后实施。
+
+| 规则 | 已确认行为 | 单元 / 数据库集成 / 浏览器覆盖 | 关联回归 |
+| --- | --- | --- | --- |
+| I7-01 | 本人黑名单分页隔离、资料/私信入口、解除入口，禁止拉黑自己，重复设置安全，双向交错拉黑全部解除才解除限制 | 待补 / 待补 / 待补 | #1 资料、#8 关系 |
+| I7-02 | 拉黑原子终止关注、待审申请和联系方式授权，解除不恢复，也不重置消息额度 | 待补 / 待补事务与并发 / 待补 | #3 申请、#8 额度、#12 卡片 |
+| I7-03 | 公开资料和行程隐藏，已确认同行保留必要摘要、通知与本人操作，不展开昵称头像和社交入口 | 待补 / 待补 / 待补 | #2 发现、#4 生命周期、#11 通知 |
+| I7-04 | 既有私信入口和有权读取的文字历史可读，分页/预览/未读/读位继续正确，禁止发送，卡片拒读，举报与本人解除入口保留 | 待补 / 待补 / 待补 | #9 同步、#12 卡片、#14 举报 |
+| I7-05 | 群中双方文字在历史/预览/未读/实时提示一致屏蔽，第三人和系统提示正常，解除后仍隐藏发送时受限消息 | 待补 / 待补并发与交错解除 / 待补 | #10 群生命周期、#14 证据可见性 |
+
+#12 的私信 CARD 接入、写入幂等及独立状态规则仍归 #12 补齐，不因 #13 拉黑联动或此前有限用例通过而标记完成。
+
+
+### #13 测试资产编写
+
+新增 `BlockRelationServiceTest` 两个单元用例，覆盖隐藏关系及无效用户对无副作用。新增 `BlockVisibilityIT` 六个真实 API/数据库用例，覆盖 I7-01 黑名单分页与隔离、I7-02 待审终止与卡片密文删除、I7-03 当前同行保留、I7-04 旧私信与读位及额度、I7-05 三人群历史/预览/未读与解除后的永久屏蔽，另有并发拉黑/发送和失败注入回滚。
+
+新增 `issue13.spec.mjs` 两个浏览器场景，覆盖私信更多菜单拉黑、历史可读、发送禁用、黑名单解除和刷新持久化，以及资料入口拉黑、三人群消息可见性与我的行程退出入口。运行入口为 `run.ps1 issue13`，复用公共隔离环境，独立 API 变量 `WAYGO_ISSUE13_API`。
+
+业务用例未执行。后续仍需扩展完整逐收件人实时提示、申请审核/发卡竞争、必要摘要全部字段及系统通知精确事件断言，举报实际提交流程在 #14 接续。现有测试编译通过不能视为 #13 实现或验收通过。
+
+
+#13 定向命令（业务测试本轮未执行）
+
+```powershell
+mvn -B -pl backend -Dapi.version=1.44 -Dtest=BlockRelationServiceTest,BlockVisibilityIT test
+& ./.cursor/skills/verify-waygo/run.ps1 issue13
+```
+
+工程验证使用 `./check.ps1 backend`，编译全部测试并仅执行架构与编码规范检查。另执行新浏览器文件及配置的 `node --check`、runner PowerShell 语法解析及 `git diff --check`。工程日志保存于 `target/issue13-engineering-final.log`。
+
+
+### #13 实现与工程交付
+
+已实现拉黑/解除和本人黑名单 API、按建立拉黑的历史 ID 倒序游标分页、同事务结束关注/待审申请/交换授权并删除卡片密文。关系模块通过 `BlockEffect` 公共事务参与接口协调各模块，不依赖聊天或行程实现；先按用户编号锁日程，再按行程编号锁相关行程，最后锁用户对。联系方式写操作按行程、用户对、请求、卡片顺序复核，申请创建在日程锁后复核拉黑。
+
+私信保留列表、历史与已读，仅发送和新建受限；群发送同事务保存逐收件人永久屏蔽，历史、预览、未读与实时提示复用可见性判断。原有公开资料/行程过滤与本人必要行程摘要继续生效。前端提供资料/私信更多菜单和 `/profile/blocks` 黑名单，消息界面关系变化后刷新，联系方式面板在关系/授权提示、失联和页面隐藏时清除已展开的明文并拒收旧读取结果。
+
+| 规则 | 当前测试资产 | 本轮执行状态 |
+| --- | --- | --- |
+| I7-01 | BlockRelationServiceTest 及 BlockVisibilityIT 黑名单/重复/账号隔离/交错解除，issue13 浏览器拉黑及黑名单入口 | 业务未执行 |
+| I7-02 | BlockVisibilityIT 待审与卡片撤权、跨模块失败回滚、拉黑/发送竞争；TripContactLifecycleServiceTest 新增用户对失效单元 | 业务未执行 |
+| I7-03 | BlockVisibilityIT 成员关系脱敏与本人行程、系统退出提示；issue13 必要安排入口 | 业务未执行 |
+| I7-04 | BlockVisibilityIT 历史、已读、额度；DirectConversationServiceTest 新增已拉黑摘要与读权限单元；issue13 双方禁发与历史读取 | 业务未执行 |
+| I7-05 | BlockVisibilityIT 历史/预览/未读、实时收件资格、发送期间永久屏蔽及系统事件；issue13 三成员页面场景 | 业务未执行 |
+
+BlockRelationServiceTest 现有 5 个单元用例，BlockVisibilityIT 现有 6 个集成用例，issue13 浏览器现有 2 个场景。完整网络投递竞争、审核/发卡竞争及更完整必要摘要字段组合仍需定向验收补充，#14 的举报提交流程另行验收。
+
+本轮仅执行工程检查和使用拦截数据的视觉自查，未执行上述业务单元、数据库集成或真实浏览器验收。前端黑名单、解除确认和已拉黑会话在 320/390/768/1440px 生成视觉证据，已审阅 320px 会话和 390px 列表/确认弹窗。证据在 `target/issue13-visual/`，其拦截数据不证明 API 行为通过。
+
+关联回归范围为 #1 资料与准入、#3 申请、#4 必要同行与退出、#8 额度、#9 历史与读位、#10 群生命周期、#11 必要通知及 #12 交换失效。本轮未运行这些业务回归。
+
+
+#13 本轮工程结果
+
+- `./check.ps1 backend` 通过，包含全部测试源码编译和架构/编码规范检查，日志 `target/issue13-backend-final.log`。
+- `./check.ps1 frontend` 通过，包含 ESLint、TypeScript 和生产构建，日志 `target/issue13-frontend-final.log`。已有 MyTripsView 模板样式警告仍保留，不影响本轮门禁。
+- 全部 Mapper XML 语法解析及 `git diff --check` 通过。
+- `target/issue13-visual.log` 记录使用拦截数据的视觉自查，无真实 API 业务验收。未执行 I7-01 至 I7-05 的业务用例。
+
+
+## #14–#17 已确认需求与覆盖计划
+
+依据 [已确认需求清单](WAYGO_Issue7_剩余Ticket需求确认.md)、PRD Issue #7 补充、接口 #14–#17 补充及数据库持久化补充。用户已整体确认，以下各规则的业务测试源码和浏览器场景均待对应 Ticket 编写，本轮未实现、未运行。
+
+| 规则 | Ticket 与验收范围 | 单元 | 数据库集成 | 浏览器 | 关联回归 |
+| --- | --- | --- | --- | --- | --- |
+| I7-06 | #14 目标资格、原因码点、本人拒绝、旧私信可举报及群屏蔽/加入/退出边界 | 待补 | 待补 | 待补 | #9/#10/#13 |
+| I7-07 | #14 最小证据快照、TEXT 上下文、卡片排除、目标变化/清理后证据独立、失败回滚 | 待补 | 待补 | 待补 | #12/#13 |
+| I7-08 | #14 幂等重放/冲突、不同键重复举报、本人分页筛选/独立详情与通知深链、公开字段白名单 | 待补 | 待补 | 待补 | #1/#11 |
+| I7-09 | #15 队列权限/摘要、候选处理人、单人分派、重复/改派/关闭边界及旧授权撤销 | 待补 | 待补并发 | 待补 | #14 |
+| I7-10 | #15 PENDING→PROCESSING→CLOSED、公开/内部隔离、START/CLOSE 通知、审计/通知失败回滚及幂等 | 待补 | 待补并发 | 待补 | #11/#14 |
+| I7-11 | #16 用户权限、停用/恢复理由、禁本人/最后管理者、重复/并发停用、会话连接撤销与卡片永久失效 | 待补 | 待补并发 | 待补 | #1/#8/#12 |
+| I7-12 | #16 停用后公开隐藏/待审禁受理/必要同行保留，管理取消权限、精确过期、全部生命周期/审计回滚 | 待补 | 待补并发 | 待补 | #2/#3/#4/#10/#11/#13 |
+| I7-13 | #17 地点权限、规范化唯一、停用/恢复、草稿发布重校验、既有快照与原子改名启停审计 | PlaceRulesTest，已写未运行 | PlaceAndStatisticsIT 权限/K/回滚/竞争/游标/快照，已写未运行 | issue17 地点维护与表单选择，已写未运行 | #2 |
+| I7-14 | #17 operator 权限、日期首尾/时区/非法范围、八项公式、偶数中位数/重入去重/历史状态/空样本 | PilotStatisticsRulesTest/ServiceTest、PermissionServiceTest，已写未运行 | PlaceAndStatisticsIT 历史/空集/时区/权限/白名单，已写未运行 | issue17 日期/无样本/撤权，已写未运行 | #2/#3/#4/#14 |
+| I7-15 | #14/#17 首次直接行程举报事实、重复去重、案件清理独立、历史回填覆盖范围和事务回滚 | 待补 | 待补 | 待补 | #14/#17 |
+
+实施保持 #14 → #15 → #16 → #17 逐 Ticket 推进。确认全部需求不表示业务测试获准自动运行，执行边界仍遵循根 AGENTS.md。#13 原有业务待验状态保持独立。
+
+### #14 测试编写进度
+
+新增 `ReportSubmissionIT` 七个真实 API/数据库契约用例，尚未执行。复用 `Issue5IntegrationSupport` 的隔离数据库、账号、行程和消息夹具，仅增加显式指定幂等键的写请求重载，原有调用仍使用随机键。
+
+| 规则 | 已编写的数据库集成断言 | 待补覆盖 |
+| --- | --- | --- |
+| I7-06 | 原因空白/1001 码点拒绝、1000 个补充平面字符成功、FEEDBACK 目标形状、本人账号/行程/消息拒绝、隐藏账号/不存在行程、旧私信可举报、入群前/隐藏/退出后的群文字拒绝、SYSTEM 拒绝 | CARD 目标、用户/行程更多状态、业务单元及浏览器 |
+| I7-07 | 消息前后各两条最近 TEXT、本人文字可作上下文、群上下文不带越权文字、普通文字手机号不自动删改、原消息删除后快照保留、证据写入失败回滚案件 | 真实 CARD 混排排除、用户/行程快照白名单与变更后保持、并发可见性变化 |
+| I7-08 | 同键重放/冲突、不同键同目标、本人列表 ID 倒序分页/筛选、跨账号及跨筛选游标拒绝、独立详情、公开字段严格白名单、非法分页 | 并发同键、通知深链浏览器场景 |
+| I7-15 | 证据失败时统计事实不落库、同键可重试、重复行程举报不重复事实、删除案件及证据后事实保留 | 存量回填与历史覆盖起点在 #17 接续 |
+
+这些测试面向确认后的完整接口和数据库契约，包含尚待实现的 `public_result`、`updated_at` 和 `trip_report_fact`，不能把测试源码编译成功记为接口或数据库验收通过。#14 仍在编写测试阶段，未开始 #15。
+
+用户按需定向执行（需要 Docker）：
+
+```powershell
+mvn -B -pl backend -Dapi.version=1.44 -Dtest=ReportSubmissionIT test
+```
+
+新增 `issue14.spec.mjs` 三个浏览器场景，独立入口 `run.ps1 issue14`，API 变量 `WAYGO_ISSUE14_API`，复用公共隔离环境。覆盖账号/行程上下文、无目标反馈、成功提示及刷新详情、账号隔离、键盘举报旧私信文字，以及群可见举报/隐藏和退出拒绝。场景未执行；后端与消息举报按钮尚待实现，加载/失败恢复和通知深链等边界仍待补。
+
+已执行 `./check.ps1 backend`，全部测试源码编译及架构/编码规范检查通过，日志 `target/issue14-tests-engineering.log`。`node --check` 检查新浏览器文件及配置、PowerShell runner 语法解析和 `git diff --check` 通过。业务单元、数据库集成和浏览器验收均未运行。
+
+### #14 实现与工程交付
+
+已接入 POST `/reports`、GET `/me/reports`、GET `/me/reports/{id}`。举报原因按 Unicode 码点校验并去除首尾空白；FEEDBACK 必须省略目标，其余为正整数字符串。账号/行程通过所属模块公开 Service 校验当前访问资格和最小投影，消息通过聊天模块 MessageReportService 提取当前可见 TEXT，SYSTEM/CARD 不作目标且不进入上下文。旧私信保留举报资格，群使用既有成员起始序号、当前拉黑和永久隐藏判定。
+
+创建在同一事务保存案件、独立快照、直接行程举报统计事实及公开幂等响应。使用 request_idempotency 的唯一键串行同键并发，成功重放不再次读取目标。列表按 ID 倒序，游标绑定账号、状态和页长；列表与独立详情使用相同公开 DTO，查询不读取原因或证据。V7 新迁移已编写但未执行，独立 trip_report_fact 不引用案件和举报人，存量只回填仍存在的直接行程举报，可靠覆盖起点记录迁移时刻。
+
+前端沿用已有举报表单、账号和行程入口，新增他人 TEXT 的原生按钮「举报这条消息」，支持键盘 Enter。本人行程隐藏举报入口。通知/列表选择使用独立详情接口，详情不依赖当前列表页；提供刷新进度、独立详情错误重试、列表更新反馈。原因按码点计数，失败保留输入和幂等键，相同内容可重试。
+
+| 规则 | 当前测试资产 | 执行状态及剩余边界 |
+| --- | --- | --- |
+| I7-06 | ReportRulesTest 两个单元、MessageReportServiceTest 三个单元、ReportServiceTest 三个单元；ReportSubmissionIT 目标形状/本人目标/可见性；issue14 三个浏览器场景 | 业务未运行；并发可见性变化和全部账号状态组合仍待真实验收 |
+| I7-07 | 最近 TEXT/本人上下文单元、旧文字留存、群越权排除、历史 CARD 混排排除、用户/行程快照白名单及变更/删消息后保留、证据故障回滚 | 业务未运行；历史 CARD 用例通过 SQL 准备当前 UI 不再新建的合法历史行，仍通过真实 API 提交举报 |
+| I7-08 | 同键重放/冲突/并发、不同键同目标、原目标失权后的重放、本人倒序分页/筛选/详情/公开白名单、跨账号/跨筛选游标拒绝、浏览器独立详情与账号隔离 | 业务未运行；管理员状态通知在 #15 接续，真实网络失败恢复和更长分页深链组合待验 |
+| I7-15 | 证据失败无案件/事实、重试成功、重复事实去重、清理案件后事实仍存在 | 业务未运行；V7 回填尚未在数据库执行，统计展示在 #17 接续 |
+
+当前共八个单元用例、十个数据库集成用例、三个浏览器场景。实现前后的契约保持一致，未为当前代码降低断言。
+
+已执行工程检查：`./check.ps1 backend`（日志 `target/issue14-backend-final.log`）、`./check.ps1 frontend`（日志 `target/issue14-frontend-final.log`）、Mapper XML 解析、浏览器脚本/runner 语法及 `git diff --check`。工程检查仅执行架构与编码规范，不执行业务单元、数据库集成或浏览器验收。迁移和业务用例均未运行，不能据此宣称 #14 业务验收通过。
+
+界面使用拦截数据在 320/390/768/1440px 自查独立详情（列表为空）、1000 个补充平面字符、失败输入保持和键盘消息入口，无横向溢出；已审阅 320px 详情、390px 消息和1440px失败表单。基线、截图及脚本在 `target/issue14-visual/`、`target/issue14-visual.mjs`，日志 `target/issue14-visual.log`。未检查真实移动设备或屏幕阅读器。
+
+用户按需定向命令：
+
+```powershell
+mvn -B -pl backend -Dapi.version=1.44 -Dtest=ReportRulesTest,ReportServiceTest,MessageReportServiceTest,ReportSubmissionIT test
+& ./.cursor/skills/verify-waygo/run.ps1 issue14
+```
+
+关联回归为 #1 资料/会话、#9 私信历史和读位、#10 群资格及成员起始序号、#11 通知深链、#12 卡片隐私和 #13 拉黑永久屏蔽。本轮未执行这些业务回归。#15–#17 保持后续 Ticket，不把其未实现功能记为 #14 通过。
+
+### #15 测试编写进度
+
+已通过 GitHub CLI 核对远端 #15，继续采用已确认 I7-09/I7-10。新增 `ReportAdministrationIT` 六个真实 API/数据库契约测试，尚未执行，不表示管理接口已经实现。
+
+| 规则 | 已编写资产 | 待补或待实现 |
+| --- | --- | --- |
+| I7-09 | 普通用户拒绝、队列/分派/处理权限分离、队列摘要严格白名单、候选处理人字段及升序分页、状态/未分派/指定处理人筛选、非法组合和游标、合法分派/重复无重复记录/改派撤权 | 全部管理 API 和 UI 待实现；停用候选、跨账号候选游标、完整筛选边界待补 |
+| I7-10 | 当前处理人查看原因和证据访问记录、PENDING→PROCESSING→CLOSED、新键非法重复流转、同键重放/冲突、内部与公开隔离、START/CLOSE 两次安全通知、关闭拒绝改派、审计故障和通知故障回滚、改派与 START 竞争 | 管理 API/UI、状态通知公共 Service 与持久化迁移待实现；业务单元、浏览器和更多并发组合待补 |
+
+测试采用真实 HTTP 和持久化断言，权限通过测试专用角色准备，未新增角色编辑业务接口。故障注入触发器在 finally 清理。#14 原有契约保留不放宽。真实通知入口是 `/notifications`。
+
+已执行 `mvn -B -pl backend spotless:apply test-compile -DskipTests`，仅格式与测试源码编译，日志 `target/issue15-tests-compile.log`。未运行上述业务测试，也未运行集成、浏览器或完整 Maven 测试套件。#15 尚在测试阶段，未推进 #16。
+
+用户后续按需定向命令：
+
+```powershell
+mvn -B -pl backend -Dapi.version=1.44 -Dtest=ReportAdministrationIT test
+```
+
+实现前核对发现当前 `/me` 固定返回空角色/权限，管理页面上线前需要通过 identity 公开权限边界接入真实投影；管理接口仍须逐请求验权，不能依赖页面显示。现有通知 Service 尚无 report 专用投递方法，#15 需要扩展公共边界，不能越模块访问事件 Mapper。
+
+### #15 后端实现进度
+
+已接入五类管理 API：队列、候选处理人、分派、详情和处理动作。identity 新增 PermissionService，每次从正常账号的角色授权读取权限；`/me` 使用同源角色/权限投影，未提供角色编辑功能。operations 经公开 Service 验权和投递举报通知，不跨模块访问 Mapper。
+
+队列只投影摘要字段，绑定账号/状态/分派筛选和页长的游标；候选正常处理人按 ID 升序。分派、改派、详情证据访问与 START/CLOSE 都锁案件行后检查当前处理人。重复同人分派不新增记录；关闭拒绝改派。证据响应前先写处理记录及管理审计，失败不查询证据。START/CLOSE 在同一事务保存状态、内部/公开分离的记录、最小审计摘要、REPORT_UPDATED 通知和幂等响应；重试仍先校验当前授权，改派后原处理人不能通过旧键重放获取信息。
+
+新增 V8 `report_case_management` 迁移，report_access 增 report_id 唯一约束，历史 note 改名 internal_note 并独立 public_result/assignee_id；admin_audit 增 reason/change_summary。若历史存在多个当前授权，唯一约束使迁移失败，须由部署人员确认后处理，不静默删除。V8 本轮未执行。
+
+新增 PermissionServiceTest 一个单元、ReportAdminServiceTest 四个单元及 NotificationEventServiceTest 一个举报通知单元；ReportAdministrationIT 仍为六个集成用例，增加真实 `/me` 权限投影断言。业务测试未执行。当前仅后端实现，#15 管理页面、浏览器入口和更完整字段/边界用例仍待补，不能视作 #15 完成。#16/#17 尚未开始。
+
+#15 本轮工程结果：`./check.ps1 backend` 通过（`target/issue15-backend.log`，126 个生产源码、36 个测试源码编译及 8 个架构/编码门禁用例；非业务验收）。最后补充的通知及权限投影测试已重新执行格式和 test-compile（`target/issue15-final-test-compile.log`）。Mapper XML 解析和 `git diff --check` 通过，只有已有换行转换提示。未修改管理前端，未执行任何业务单元/数据库/浏览器验收，V8 未执行。
+
+### #15 管理页面与验收资产交付
+
+管理页 `/admin/reports` 已接入现有 Web 路由，个人资料只对有任一案件管理权限者显示入口；Profile 类型使用后端真实 roles/permissions。队列状态/分派筛选、加载与分页、候选处理人分页、分派/改派、主动读取证据、快照与时间线、内部备注和公开结案结果均已接入。只有处理权限者也可手工输入已分派案件编号，不依赖队列权限。选择案件后焦点移至工作区标题，减少窄屏和键盘寻找成本。页面失权、切换账号/案件、隐藏或卸载时清除证据和备注，过期异步响应不重新显示敏感内容；读取和失败重试仍由后端再次鉴权。
+
+通知页新增明确的「查看案件 #编号」链接，跳转独立本人详情；原单条已读行为仍停留通知页，符合 #11 已确认行为。
+
+新增 `issue15.spec.mjs` 两个浏览器场景和 `run.ps1 issue15` 入口，API 变量 `WAYGO_ISSUE15_API`，覆盖普通账号拒绝、个人资料管理入口、仅队列/分派不读证据、改派撤权、功能权限撤销、主动读取审计、开始/结案与两次通知、公开结果深链和刷新、内部备注不进入举报人页面。测试复用公共临时库及账号夹具；测试类路径 Issue5TestApplication 增令牌保护的回环 POST `/report-permissions`，只准备三类案件权限并支持撤销，不在生产包内、不提供线上角色编辑。仍须启动公共隔离栈，不接外部或开发数据库。
+
+| 规则 | 当前资产与执行状态 |
+| --- | --- |
+| I7-09 | 六个 ReportAdministrationIT 中的权限/分派/筛选/竞争断言、PermissionServiceTest、ReportAdminServiceTest、issue15 第一个场景。源码已接入，业务未运行 |
+| I7-10 | 同组集成中的状态/幂等/审计/通知回滚、处理 Service 单元、通知单元、issue15 第二个场景。源码已接入，业务未运行 |
+
+已执行 `./check.ps1 frontend`（ESLint、类型和构建，`target/issue15-frontend-final.log`）；测试类路径新增夹具执行 `mvn -B -pl backend spotless:apply test-compile -DskipTests`（`target/issue15-ui-fixtures-compile.log`）通过。后端生产代码工程门禁沿用本 Ticket 已通过的 `target/issue15-backend.log`，本次只新增测试启动夹具。浏览器脚本/配置的 `node --check`、runner PowerShell 语法及 `git diff --check` 通过。未运行业务单元、数据库集成、真实浏览器验收或 V8 迁移。
+
+模拟界面在 320/390/768/1440px 检查队列、长文字证据、仅分派/无权限、失权清除和超长结果焦点，无横向溢出。证据 `target/issue15-visual/`，最终日志 `target/issue15-visual-final.log`。截图助手在加入 reduced-motion/滚动重定位后的中间重跑遇到 Playwright 稳定性超时，记录保留于 `target/issue15-visual.log`；恢复原截图流程后的最终模拟自查通过。没有修改生产动效规则，也不把模拟结果作为业务验收。
+
+已审阅 320px 证据及1440px队列，按 oil-ui 新界面要求做独立只读复核，评分 8/10、无已确认阻断问题。已落实选案后聚焦工作区和字段关联错误描述；桌面筛选区留白仍可优化。全页截图中的固定底部导航停留在原视口位置，不能据此判定中部控件永久被遮挡；真实软键盘/屏幕阅读器和设备仍待验。
+
+#15 目前为“实现与测试资产已接入，业务待验”；未宣称业务通过。更多并发权限变化、完整字段非法组合和真实失败恢复仍需按需扩展验收。后续按顺序进入 #16，再处理 #17。
+
+```powershell
+mvn -B -pl backend -Dapi.version=1.44 -Dtest=PermissionServiceTest,ReportAdminServiceTest,NotificationEventServiceTest,ReportAdministrationIT test
+& ./.cursor/skills/verify-waygo/run.ps1 issue15
+```
+
+### #16 测试与验证规则进度
+
+已用 GitHub CLI 读取 #16「管理员账号与行程管理」，按已确认需求进入 I7-11/I7-12。新增 AccountAndTripModerationIT 十三个 API/数据库契约用例及独立 LastActiveManagerIT 一个并发用例，均未执行。独立数据库避免其他测试准备的管理者影响最后管理者不变量。
+
+| 规则 | 新增测试断言 | 仍待推进 |
+| --- | --- | --- |
+| I7-11 | 各管理端点独立权限、用户摘要字段白名单、编号/状态/分页与游标绑定、理由/本人停用拒绝、停用关闭既有 WebSocket 和会话、拒绝登录、同键重放/冲突及同态新键不重复审计、恢复须重新登录、原拉黑和私信额度保持、联系方式密文删除且不复活、关闭交换历史卡片与新待定请求清理、延迟清理时逐次读卡复核账号、审计失败回滚、两个管理者并发互停至多一个成功 | 账号管理 Service/API、锁与撤权实现、浏览器路径和更完整并发读卡/发卡组合 |
+| I7-12 | TRIP_MANAGE 独立拒绝、管理行程摘要白名单及发布者筛选、暂停/取消/精确自然过期、停用发布者公开隐藏但管理可查/必要安排与成员退出保留、停用申请人待审保留且禁止受理/恢复后重校验、管理取消全生命周期/逐收件人通知无内部理由/幂等、审计失败回滚、停用/接受及取消/接受竞争 | 公共生命周期复用实现、账号状态读写边界与浏览器验收；更多会话握手和业务写入竞争待扩展 |
+
+另新增 ModerationRulesTest 两个单元用例及 ModerationRules 校验类，覆盖 ACTIVE/DISABLED、Unicode 空白修剪、1000 个补充平面字符、1001 拒绝、理由类型及取消必须为字面布尔 true，避免字符串/数字真值被强制转换。校验类尚未接入未实现的 #16 API，不能据此宣称 #16 功能完成。
+
+停用申请人导致的接受资格变化按通用 409 STATE_CHANGED；已取消导致的申请状态变化也严格断言 STATE_CHANGED，自然过期仍遵循 #3 的 TRIP_EXPIRED。管理取消终态和到期采用本 Ticket 的 STATE_CHANGED。数据库审计按 USER/TRIP 逻辑对象记录编号、操作者及必要理由，不放联系方式或完整请求体。
+
+测试只复用公开 API 驱动主要业务，SQL 用于权限夹具、检查持久化、精确过期、延迟清理模拟及审计故障注入。原有 MyTrips 必要摘要使用 originText 等既定扁平字段，未修改为不兼容结构。触发器均在 finally 清理。
+
+已执行格式和测试源码编译：`mvn -B -pl backend spotless:apply test-compile -DskipTests`，日志 `target/issue16-tests-compile.log`。适用后端工程门禁日志 `target/issue16-tests-engineering.log`。业务单元/数据库集成/浏览器场景未运行，V9（账号停用卡片原因约束）尚未编写，#16 仍在测试及校验类阶段。#17 尚未开始。
+
+用户后续按需定向命令（数据库用例需要 Docker）：
+
+```powershell
+mvn -B -pl backend -Dapi.version=1.44 -Dtest=ModerationRulesTest,AccountAndTripModerationIT,LastActiveManagerIT test
+```
+
+关联回归 #1 认证/会话、#3 审核、#4 必要同行/退出/取消、#8 额度、#9/#10 实时连接和群生命周期、#11 通知及 #12 联系方式。尚未执行关联业务回归，#16 的独立浏览器入口待实现时补齐。
+
+#16 本轮工程结果：`./check.ps1 backend` 已通过，日志 `target/issue16-tests-engineering.log`，包含全部生产/测试源码编译及架构/编码门禁（非业务验收）。最后补充的暂停取消、停用发布者管理可查及竞争错误码断言经 `mvn -B -pl backend spotless:apply test-compile -DskipTests` 复编译，日志 `target/issue16-tests-final-compile.log`。`git diff --check` 通过，仅已有换行转换提示。业务用例均未运行。
+
+实现前的代码核对结果：登录和公开资料已有账号状态过滤；行程公开查询、关系对象资格、卡片读取及已建立 WebSocket 的逐次操作仍需补账号状态边界。当前正常取消流程可提取复用，管理员不能伪装成发布者调用接口；需通过 trip 公共 Service 执行同一生命周期并由管理事务写入审计与幂等。最后管理者的并发串行化和撤权提交后实时连接关闭必须由后续实现落实，不能用当前不完整代码放宽测试。
+
+### #16 账号后端接入进度
+
+已新增 identity AccountModerationService 事务参与边界与 AccountStatusChanged 事件。账号状态变更通过稳定 account_management_guard 锁行串行化，在锁内重新检查操作者权限和最后正常 USER_MANAGE 数量；禁止本人停用，同态安全返回，实际停用删除所有 login_session，恢复不新建会话。AccountModerationServiceTest 四个单元用例已编写，尚未执行。
+
+operations 接入 GET `/admin/users` 和 PUT `/admin/users/{id}/status`：列表仅返回既定四字段摘要，精确编号/状态筛选、倒序分页、游标绑定账号/筛选/页长；状态写入校验理由、使用通用幂等表，调用 identity 公共 Service，实际变化才写 USER 管理审计，审计失败连同账号和清理回滚。
+
+联系方式模块同步监听停用事件，在同一事务使待定/接受中的请求失效、使所有未失效卡片失效并删除该账号所有卡片密文；恢复事件不做复活。新增两个 TripContactLifecycleServiceTest 断言清理顺序和恢复无副作用。读卡查询逐次检查双方账号正常，避免清理延迟泄露。聊天模块通过 AFTER_COMMIT 的事务事件监听关闭该账号已登记实时连接，失败回滚不关闭；移出实时投递集合后尝试传输关闭。
+
+新增 V9 `account_moderation_guard` 迁移，稳定锁行与卡片失效原因 7（账号停用）约束，保留 invalidated_at/invalid_reason 成对非空。迁移未执行。当前尚未完成行程管理、公开行程/社交对象/申请受理账号边界、登录和握手/已建立连接逐次操作竞争，以及联系方式发卡/停用竞争的完整锁序；管理前端和浏览器入口也未完成。因此 #16 仍在实现，现有集成用例预期仍有不满足项，不能标记通过。
+
+已执行的检查日志分开保留：`target/issue16-identity-compile.log`（格式/源码编译通过）；新增效果的后端门禁 `target/issue16-effects-engineering.log`；包含账号管理 API 的门禁 `target/issue16-account-engineering.log`。业务测试均未执行。Mapper XML 解析及 `git diff --check` 通过。最终门禁结果以各日志末尾为准。
+
+#16 并发静态复核修正：账号状态管理先调用 identity 的 lockChanges 获取管理互斥并重新验权，然后插入幂等记录，避免幂等表账号外键共享锁与两个相反方向停用产生锁序反转。setStatus 内继续保留自身锁和权限复核以保护独立 Service 调用。此项尚须真实并发集成复验，不把锁序分析作为并发通过证据。
+
+#16 账号后端本轮结果：新增清理效果和账号 API 的 `./check.ps1 backend` 均通过，日志 `target/issue16-effects-engineering.log`、`target/issue16-account-engineering.log`。最后锁序修正及 AccountAdminServiceTest 两个单元断言仅执行格式和编译，日志 `target/issue16-account-final-compile.log`。业务单元未运行；14 个集成用例、管理浏览器验收及 V9 迁移仍未执行。当前代码不能证明 #16 全部业务要求完成，尤其完整并发授权清理与行程取消尚待接续。
+
+
+### #16 实现与定向复验交付
+
+I7-11/I7-12 已接入账号列表与状态变更、行程列表与管理取消及管理页面。账号停用同步撤销会话、请求、卡片及密文，提交后关闭实时连接；逐帧会话验证及逐次读卡账号判断覆盖清理延迟。公开行程隐藏停用发布者，申请和关系/联系方式新授权检查双方状态；现有同行与待审记录保留。账号变更、登录、申请受理和社交授权通过稳定管理锁行串行，锁序为管理锁 → 行程/日程 → 关系/授权，防止停用后补写授权；首版试点采用粗粒度锁，吞吐优化不能破坏此约定。
+
+行程管理支持精确行程/发布者/状态及账号和筛选绑定的游标；管理取消复用普通取消完整生命周期，并用注入时钟检查精确自然过期边界，内部理由仅进审计。TripAdminServiceTest 两个单元检查共享生命周期、时钟及失败时不完成审计/幂等；AccountAndTripModerationIT 13 个及 LastActiveManagerIT 1 个仍未执行。新增 issue16.spec.mjs 两个浏览器场景与独立 `run.ps1 issue16`、`WAYGO_ISSUE16_API` 入口。测试启动器仅在受令牌保护的 loopback 环境允许 USER_MANAGE/TRIP_MANAGE 预置，生产无授权编辑器。
+
+实际检查：后端工程门禁 `target/issue16-trip-engineering.log`、`target/issue16-boundaries-engineering.log` 通过；最终增量源码编译 `target/issue16-final-compile.log` 通过。前端 lint/类型/构建 `target/issue16-frontend.log` 通过，格式调整后将补最终门禁。模拟 API 的 Edge 320/390/768/1440px 截图、无横向溢出、理由码点失败焦点、失权清理检查完成，见 `target/issue16-visual.log` 与 `target/issue16-visual/`；这不是实际接口验收。
+
+待验：所有 #16 业务单元、14 个数据库集成、2 个浏览器场景及 V9 迁移均未运行。关联回归 #1/#3/#4/#8/#9/#10/#11/#12；入口 `verify.ps1 -Mode Unit`、`verify.ps1 -Mode Integration` 及 verify-waygo 的 issue16 和各原功能入口，由用户按需运行。当前为实现接入、业务待验，不标记业务通过。
+
+#16 最终工程门禁通过：`target/issue16-final-engineering.log`、`target/issue16-frontend-final.log`。模拟 UI 最终检查 `target/issue16-visual-final.log` 通过；独立视觉评审 8.2/10、无阻断，已修正就地理由错误、选中高亮及空右栏，长文列表密度仍可优化。业务及迁移未运行。按流程进入 #17 编写测试。
+
+
+### #17 测试映射（实施前）
+
+| 规则 | 已确认契约与待补测试 | 关联回归 |
+| --- | --- | --- |
+| I7-13 | PLACE_MANAGE 逐端点权限，Unicode 码点与空白/ROOT 小写唯一、停用保留名称、K 重放/冲突、PATCH 原子/无变更、审计失败回滚、并发重名、游标绑定；草稿停用发布拒绝、发布快照改名不变且原地点不变可继续编辑 | #2 地点查询/草稿/发布/编辑 |
+| I7-14 | 正常 operator 角色，上海首尾含日期/UTC 半开窗口，八字段白名单，全部历史统计/自然到期/取消互斥，偶数中位数与重入去重、直接举报事实留存、零/null、时间及覆盖响应头、一致性快照 | #3 申请历史、#4 参与历史、#14 举报事实 |
+
+将先新增 PlaceRulesTest、PilotStatisticsRulesTest 与 PlaceAndStatisticsIT、issue17 浏览器验收资产，再接入实现；以上业务用例均未执行。
+
+
+### #17 实现与测试资产接入
+
+已新增 PlaceRulesTest 1 个、PilotStatisticsRulesTest 2 个、PilotStatisticsServiceTest 1 个及 PermissionServiceTest 1 个角色单元，PlaceAndStatisticsIT 7 个真实 API/持久化用例；覆盖规范化/码点/ROOT locale、K 重放与冲突、禁用名保留、无变更不审计、审计失败原子回滚、竞争唯一性、账号与筛选游标、草稿禁用发布拒绝、已发布快照及原地点编号保留、公共目录隐藏停用项、八字段/零-null、上海半开边界、历史参与/首次确认小数及偶数中位数、取消和自然过期、角色实时撤回。统计服务单元显式重复同一用户-行程，断言不会抬高重复率；数据库聚合使用 DISTINCT/UNION。仍需真实数据库复验极端并发一致性和更多案件清理/重入组合，不能以投影单元代替数据库验收。
+
+地点管理 GET/POST/PATCH、公共目录 GET /places、运营统计 GET /admin/statistics、地点维护及统计页面与权限导航均已接入。新增 V10 规范化名称二进制唯一性迁移；V7 事实保留表沿用。发布表单新增地点库查询/选择，保留自定义文字与原库编号。四个后台路由改为按需加载，避免增加普通用户首包负担。
+
+浏览器资产 issue17.spec.mjs 2 个场景：普通权限拒绝、地点创建/改名/禁用及表单目录选择；operator 日期逆序、首尾同日空集、三项无样本与撤权清理。独立入口 `run.ps1 issue17`、API 环境 `WAYGO_ISSUE17_API`。共享 loopback 启动器只在令牌保护下配置 PLACE_MANAGE 与测试 operator 角色，不提供生产角色编辑器。
+
+已执行首轮后端工程门禁 `target/issue17-backend.log`、增量 `target/issue17-final-backend.log` 及前端 `target/issue17-final-frontend.log`，均通过；之后仍有 socket 登记边界与标签/视觉调整，将补最终检查。业务单元、数据库集成、浏览器验收以及 V10 均未运行。UI 模拟检查首轮精确标签定位失败，修正 select/label 显式关联后重查；成功过程 `target/issue17-visual-debug.log`，最终截图待更新。独立视觉评审 8.2/10、无阻断，已调整窄屏长地点排版、紧凑空卡及覆盖起点北京时间显示。
+
+#16 关联修正：新增 AccountSocketTest 2 个单元覆盖未初始化连接停用关闭及每帧原会话验证；BlockRelationServiceTest 补停用对象仍可黑名单维护但不得新社交授权的断言。均未运行，继续纳入 #1/#9/#13/#16 定向回归。
+
+
+#17 迁移静态复核：V10 改为 `PlaceNormalizationMigration` JavaMigration Bean，冻结 Locale.ROOT 映射，避免 SQL LOWER 与 Java 对 İ 等字符不同造成旧数据重名漏洞；不保留同版本 SQL 文件。新增 PlaceNormalizationMigrationTest 2 个单元及 MigrationIT 空库/升级版本、列长度和 Unicode 回填断言，均未运行。MySQL 非事务 DDL 中断需按迁移失败状态修复，流程见数据库设计。最终追加迁移工程门禁结果待下条记录。
+
+
+### #14–#17 本轮交付状态汇总
+
+#14 举报、#15 案件管理、#16 用户/行程管理、#17 地点/统计均按 Ticket 顺序完成实现和测试资产接入。#16 最终后端工程门禁 `target/issue16-final-engineering.log`；#17 及 #16 关联修正门禁 `target/issue17-delivery-backend.log` 通过，V10 Java 迁移追加门禁结果另记。前端最终 `target/issue17-navigation-frontend.log` 通过，后台按需分包，普通主包未触发 500 kB 提示。脚本 `node --check`、run.ps1 PowerShell AST 解析及 git diff --check 通过（已有换行提示不属于失败）。
+
+#17 最终模拟 Edge 检查 `target/issue17-visual-final.log` 通过：320/390/768/1440 无横向溢出、码点校验焦点、空统计、撤权清理及公开地点选择；`target/issue17-navigation-visual.log` 证实四个授权入口出现、撤权后隐藏。已审阅桌面统计、窄屏地点和发布选择器截图；独立评审 8.2/10、无阻断，建议已落实主要项。全页焦点滚动截图中 sticky 导航捕获伪影不作为业务界面遮挡证据；没有覆盖 Safari、真实手机及系统原生下拉展开的外观。
+
+#16 追加维护只读历史：停用对象的旧私信摘要沿用保留关系入口，并显式显示只读、不扣减或重置额度。DirectConversationServiceTest 补账号停用摘要断言，真实业务仍未验。
+
+所有新增业务单元、数据库集成、真实浏览器场景和迁移仍未运行，不标记业务通过。用户可定向运行 `mvn -B -pl backend -Dtest=AccountAdminServiceTest,AccountModerationServiceTest,ModerationRulesTest,TripAdminServiceTest,TripContactLifecycleServiceTest,DirectConversationServiceTest,BlockRelationServiceTest,AccountSocketTest,PlaceRulesTest,PilotStatisticsRulesTest,PilotStatisticsServiceTest,PlaceNormalizationMigrationTest,PermissionServiceTest test`；数据库 `mvn -B -pl backend -Dtest=ArchitectureTest,JavaConventionTest -Dit.test=AccountAndTripModerationIT,LastActiveManagerIT,PlaceAndStatisticsIT,MigrationIT verify`（需 Docker）；浏览器复用隔离启动器后分别 `run.ps1 issue16` / `run.ps1 issue17`。#14/#15 对应原定向入口，关联 #1/#2/#3/#4/#8/#9/#10/#11/#12/#13 按 I7 规则回归。未执行全量业务测试、未提交/推送，也未修改远端 Ticket 状态。
+
+
+最终结果：V10 Java 迁移追加 `./check.ps1 backend` 通过，日志 `target/issue17-migration-backend.log`（8 项工程规则，非业务）。最后 #16 锁等待后过期检查改为注入时钟再次判断，新增 TripLifecycleServiceTest 对请求时有效、取锁后恰好到期的拒绝断言；执行 `mvn -B -pl backend spotless:apply test-compile -DskipTests` 通过，日志 `target/issue16-lock-expiry-compile.log`，该增量只复编译未再次执行工程规则，业务用例未运行。已停止本轮模拟 UI 的 Vite 进程。#14–#17 当前均为代码与测试资产交付、业务验收及迁移待执行。
+
+### #14–#17 真实业务验证（2026-12-26）
+
+用户明确授权后执行定向业务测试、MySQL Testcontainers 迁移与真实 Edge 验收。
+- 单元：17 个定向测试类共 49 条通过，日志 `target/issue14-17-business.log`。修复后 TripAdminServiceTest / TripLifecycleServiceTest 9 条再次通过。
+- 集成：首轮 39 条中 36 条通过、3 条失败；修复后 AccountAndTripModerationIT 全部 13 条通过，其他 26 条首轮通过。日志 `target/issue16-business-rerun.log`。覆盖 ReportSubmissionIT、ReportAdministrationIT、LastActiveManagerIT、PlaceAndStatisticsIT 及 MigrationIT。
+- 迁移：MigrationIT 两条通过，验证空库 V1–V10 安装与 V1 带账号及 Unicode 地点数据升级至 V10、Flyway validate；仅操作本轮临时 MySQL，没有迁移开发/生产库。
+- 实现修复：接受停用账号的保留申请返回 409 STATE_CHANGED；管理员取消行程时，同事务向发布者补发 TRIP_CANCELLED，普通发布者自行取消仍沿用原收件人规则。未放宽业务断言。
+- 浏览器脚本修复：举报上下文入口限定实际菜单/弹窗，成功状态按文本限定，分派选择框按可访问角色定位，避免同名入口/加载状态造成 strict mode 失败。
+- #15 两条通过：`target/issue15-business-e2e-rerun.log`，证据 `target/waygo-verification/4ae48554-ef3b-4f4d-b76e-b155fb905e70/`。
+- #16 两条通过：`target/issue16-business-e2e-rerun.log`，证据 `target/waygo-verification/0a36e520-21e8-4028-9b03-9f5890018885/`。
+- #17 两条通过：`target/issue17-business-e2e.log`，证据 `target/waygo-verification/43ba8cc1-e76d-4e33-8267-bfe58664f482/`。
+- #14 最终复验以 `target/issue14-business-e2e-delivery.log` 为准；此前旧定位器失败及一次附件数据流异常的 trace 均保留，不能当作业务通过证据。
+- 本轮未提交、推送或变更远端 Ticket；以上为定向范围，不代表全仓库业务回归。
+- #14 最终三条全部通过（43.9 秒）：`target/issue14-business-e2e-delivery.log`，证据 `target/waygo-verification/59158a7e-da6f-478d-8daa-7cdca7becf91/`。I7-07 至 I7-14 本轮定向数据库与浏览器路径均通过；端到端共 9 条。Java 编译、Spotless 检查及 git diff --check 通过。
+
+### 跨模块整体回归（2026-12-26，本轮）
+
+依据 #14–#17 关联回归范围，用户明确授权后执行完整现有后端套件（`./verify.ps1 -Mode Full`）与全部已有真实业务浏览器入口。浏览器最终 37 条通过，SMTP 重设 2 条按既定范围延期；详细日志、每组计数和 trace 目录汇总于 `target/cross-module-regression.md`。首轮失败和中间复验日志均保留，不覆盖为通过证据。
+
+| 关联范围 | 本轮浏览器通过数 | 最终日志（均在 target/） |
+| --- | ---: | --- |
+| 基础访客入口、登录反馈与受保护深链 | 4 | cross-module-all-rerun.log |
+| I1-01/02/04/05：注册、资料准入、会话、退出、公开字段隔离 | 5 | cross-module-issue1.log |
+| I2-01–05 已有断言：草稿、版本、发布幂等、时间冲突及查询隔离 | 1 | cross-module-issue2-rerun.log |
+| I3 已有断言：深链、申请、审核、最后一席与时间竞争及历史 | 2 | cross-module-issue3.log |
+| I4 已有断言：暂停、恢复、编辑、取消、退出及通知历史 | 3 | cross-module-issue4.log |
+| I5-01–11 已有断言：关注额度、同步未读、断线恢复、群权限及到期 | 8 | cross-module-issue5.log |
+| I6-01/02：通知筛选、已读、批量边界及刷新 | 1 | cross-module-issue6.log |
+| I6-03–05：联系方式同意/拒绝、单向分享、撤回及过期 | 2 | cross-module-issue12.log |
+| I7-01–06 已有断言：私信只读历史、拉黑解除、群消息屏蔽及必要同行 | 2 | cross-module-issue13-final.log |
+| I7-07/08：举报与证据读取边界 | 3 | cross-module-issue14.log |
+| I7-09/10：分派、撤权、处理与公开通知 | 2 | cross-module-issue15.log |
+| I7-11/12：账号管理、会话撤销与管理取消 | 2 | cross-module-issue16.log |
+| I7-13/14：地点维护、统计与实时权限 | 2 | cross-module-issue17-rerun.log |
+
+本轮只修改测试及说明文档，没有改生产代码：基础回归显式使用隔离 API，访客隐藏登录后导航时通过真实深链验权；#2 使用移动端表单实际可见标题及合理的完整流程超时；#13 消息可见断言限定消息气泡，屏蔽内容不存在仍检查整个页面，解除操作等待真实 204 和对话框关闭后再刷新，同行路线按完整卡片检查；#17 成功提示与加载提示分别定位，统计提交等待真实接口响应后检查相同空样本断言。没有加入固定延迟来绕过业务结果，也没有把 API 请求用于补做失败的 UI 操作。
+
+已执行脚本语法检查和 git diff --check（已有换行转换提示）。本轮没有重新执行视觉设计场景；其使用模拟 API，不属于真实业务回归。I1-03 邮件链路延期，矩阵中原有“待补”边界仍保留，本次执行已有用例不意味着那些边界已获覆盖。未提交、推送或迁移开发/生产数据库。
+
+后端最终结果：`./verify.ps1 -Mode Full` 返回 0、BUILD SUCCESS，用时 31 分 55 秒。Surefire 31 类 91 条（包含架构与编码工程规则），Failsafe 14 类 76 条，均为失败 0、错误 0、跳过 0。报告：`backend/target/surefire-reports/`、`backend/target/failsafe-reports/`；完整日志 `target/cross-module-backend-full.log`。
+
+数据库集成包含 AccountAndTripModerationIT 13、BlockVisibilityIT 6、ContactExchangeIT 5、ConversationSyncIT 8、DirectConversationIT 3、LastActiveManagerIT 1、MigrationIT 2、NotificationCenterIT 7、PlaceAndStatisticsIT 7、ReportAdministrationIT 6、ReportSubmissionIT 10、TripExpiryIT 1、TripGroupConversationIT 6、TripLifecycleIT 1，合计 76。以上覆盖相应规则中已有的持久化、并发、回滚和生命周期断言；原矩阵尚未建立的边界测试不因此变为已覆盖。
+
+本轮最终：现有完整后端套件通过 + 37 条真实浏览器路径通过；SMTP 的 2 条既定延期继续保留。首轮失败均属测试环境、定位或时序问题，修正后定向复跑通过，没有改动生产代码或降低业务预期。所有本轮 API/浏览器进程与 Testcontainers 测试库已关闭清理，保留其他项目的原有容器。证据目录不提交。未提交、推送或更改远端 Ticket。

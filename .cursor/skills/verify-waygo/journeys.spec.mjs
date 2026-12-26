@@ -33,10 +33,10 @@ test('registration navigation', async ({ page }, info) => {
 })
 
 test('protected navigation', async ({ page }, info) => {
-  const nav = page.getByRole('navigation', { name: '主导航' })
   await page.screenshot({ path: info.outputPath('before-navigation.png') })
-  for (const [label, target] of [['行程', '/my-trips'], ['我的', '/profile'], ['发现', '/trips']]) {
-    await nav.getByRole('link', { name: label, exact: true }).click()
+  // Guest pages intentionally hide signed-in navigation; exercise actual protected deep links.
+  for (const target of ['/my-trips', '/profile', '/trips']) {
+    await page.goto(target)
     await expect.poll(() => new URL(page.url()).searchParams.get('redirect')).toBe(target)
     await expect(page.getByRole('heading', { name: '登录', exact: true })).toBeVisible()
   }

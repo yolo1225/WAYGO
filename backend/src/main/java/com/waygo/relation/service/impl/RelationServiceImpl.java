@@ -23,7 +23,8 @@ public class RelationServiceImpl implements RelationService {
 
   @Override
   public RelationshipResponse relationship(long actor, long target) {
-    if (!mapper.exists(target) || mapper.blocked(actor, target)) throw missing();
+    if (!mapper.exists(target) || mapper.inactive(actor, target) || mapper.blocked(actor, target))
+      throw missing();
     boolean following = mapper.follows(actor, target), followedBy = mapper.follows(target, actor);
     return new RelationshipResponse(
         Long.toString(target), following, followedBy, following && followedBy);
@@ -42,9 +43,20 @@ public class RelationServiceImpl implements RelationService {
   @Override
   @Transactional
   public PairState lockPair(long actor, long target) {
+    return lockPairInternal(actor, target, true);
+  }
+
+  @Override
+  @Transactional
+  public PairState lockBlockPair(long actor, long target) {
+    return lockPairInternal(actor, target, false);
+  }
+
+  private PairState lockPairInternal(long actor, long target, boolean requireActive) {
     if (actor == target || target < 1)
       throw new ApiError(ApiStatus.BAD_REQUEST, "VALIDATION_FAILED", "不能操作自己或无效用户");
-    if (!mapper.exists(target)) throw missing();
+    mapper.lockAccountChanges();
+    if (!mapper.exists(target) || requireActive && mapper.inactive(actor, target)) throw missing();
     long low = Math.min(actor, target), high = Math.max(actor, target);
     mapper.ensurePair(low, high);
     var row = mapper.lockPair(low, high).getFirst();

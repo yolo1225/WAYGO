@@ -232,6 +232,7 @@ async function consult() {
           </div><div class="notice">
             邮箱已验证仅说明对方可使用该邮箱。请核实同行者及实际出行安排。
           </div><RouterLink
+            v-if="!owner"
             class="back"
             :to="{ path: '/my-reports', query: { targetKind: 'TRIP', targetId: trip.tripId } }"
           >
@@ -323,6 +324,7 @@ async function consult() {
         >
           进入行程群聊
         </RouterLink><RouterLink
+          v-if="!owner"
           class="button outline wide"
           :to="{ path: '/my-reports', query: { targetKind: 'TRIP', targetId: trip?.tripId } }"
         >
