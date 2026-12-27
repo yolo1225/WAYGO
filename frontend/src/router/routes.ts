@@ -1,17 +1,17 @@
 import type { RouteRecordRaw } from 'vue-router'
-import TripsView from '../views/TripsView.vue'
-import TripDetailView from '../views/TripDetailView.vue'
-import AccountView from '../views/AccountView.vue'
-import PublicProfileView from '../views/PublicProfileView.vue'
-import PublishTripView from '../views/PublishTripView.vue'
-import MyTripsView from '../views/MyTripsView.vue'
-import ApplicationsView from '../views/ApplicationsView.vue'
-import MessagesView from '../views/MessagesView.vue'
-import NotificationsView from '../views/NotificationsView.vue'
-import ReportsView from '../views/ReportsView.vue'
-import BlocksView from '../views/BlocksView.vue'
-import ProfileView from '../views/ProfileView.vue'
-import UnavailableView from '../views/UnavailableView.vue'
+const TripsView = () => import('../views/TripsView.vue')
+const TripDetailView = () => import('../views/TripDetailView.vue')
+const AccountView = () => import('../views/AccountView.vue')
+const PublicProfileView = () => import('../views/PublicProfileView.vue')
+const PublishTripView = () => import('../views/PublishTripView.vue')
+const MyTripsView = () => import('../views/MyTripsView.vue')
+const ApplicationsView = () => import('../views/ApplicationsView.vue')
+const MessagesView = () => import('../views/MessagesView.vue')
+const NotificationsView = () => import('../views/NotificationsView.vue')
+const ReportsView = () => import('../views/ReportsView.vue')
+const BlocksView = () => import('../views/BlocksView.vue')
+const ProfileView = () => import('../views/ProfileView.vue')
+const UnavailableView = () => import('../views/UnavailableView.vue')
 const AdminReportsView = () => import('../views/AdminReportsView.vue')
 const AdminModerationView = () => import('../views/AdminModerationView.vue')
 const AdminPlacesView = () => import('../views/AdminPlacesView.vue')

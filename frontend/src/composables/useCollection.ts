@@ -47,7 +47,11 @@ export function useCollection<T>(url: () => string) {
       initialized.value = true
     } catch (reason) {
       if (axios.isCancel(reason)) return
-      if (current === generation) error.value = apiError(reason, true)
+      if (current === generation) {
+        const status = (reason as { response?: { status?: number } }).response?.status
+        if (status && [401, 403, 404].includes(status)) { items.value = []; nextCursor.value = null }
+        error.value = apiError(reason, true)
+      }
     } finally {
       if (current === generation) loading.value = false
     }

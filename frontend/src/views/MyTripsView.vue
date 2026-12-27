@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { useToast } from '../composables/useToast'
 import { computed, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { apiClient } from '../api/client'
@@ -39,7 +40,7 @@ async function review(id: string) {
 }
 async function execute() {
   if (!action.value || busy.value) return
-  busy.value = true
+  status.value = ''; busy.value = true
   actionError.value = ''
   try {
     const operation = action.value
@@ -62,6 +63,8 @@ async function execute() {
     busy.value = false
   }
 }
+const toast = useToast()
+watch(status, value => { if (value) toast.success(value) })
 </script>
 <template>
   <section class="page">
@@ -72,12 +75,22 @@ async function execute() {
         </p><h1>我的行程</h1><p class="muted">
           管理发布、同行安排和草稿
         </p>
-      </div><RouterLink
-        class="button primary"
-        to="/trips/new"
+      </div><div
+        class="action-row"
+        style="margin-top:0"
       >
-        ＋ 发布行程
-      </RouterLink>
+        <RouterLink
+          class="button outline"
+          to="/my-applications"
+        >
+          我的申请
+        </RouterLink><RouterLink
+          class="button primary"
+          to="/trips/new"
+        >
+          ＋ 发布行程
+        </RouterLink>
+      </div>
     </header>
     <div class="tabs">
       <button
@@ -88,17 +101,9 @@ async function execute() {
         @click="selectTab(String(value))"
       >
         {{ label }}
-      </button><RouterLink to="/my-applications">
-        我的申请 →
-      </RouterLink>
+      </button>
     </div>
     <p
-      v-if="status"
-      class="success"
-      role="status"
-    >
-      {{ status }}
-    </p><p
       v-if="actionError && !action"
       class="form-error"
       role="alert"
@@ -124,7 +129,10 @@ async function execute() {
           class="surface"
         >
           <div class="card-top">
-            <b>{{ item.draftId?'未发布草稿':item.role==='OWNER'?'我发布的':'同行安排' }}</b><span class="badge">{{ item.draftId?'草稿':item.paused?'已暂停':item.status==='ACTIVE'?'招募中':item.status==='CANCELLED'?'已取消':'已结束' }}</span>
+            <b>{{ item.draftId ? '未发布草稿' : tab === 'member' ? '同行安排' : item.role === 'OWNER' ? '我发布的' : '同行安排' }}</b><span
+              class="badge"
+              :class="item.draftId || item.paused ? 'paused' : item.status === 'ACTIVE' ? 'open' : 'cancelled'"
+            >{{ item.draftId?'草稿':item.paused?'已暂停':item.status==='ACTIVE'?'招募中':item.status==='CANCELLED'?'已取消':'已结束' }}</span>
           </div><div class="application-route">
             <b>{{ item.originText || item.fields?.origin?.text || '待填写出发地' }} → {{ item.destinationText || item.fields?.destination?.text || '待填写目的地' }}</b><small v-if="!item.draftId">{{ dateLabel(item.departureStart) }} · {{ timeLabel(item.departureStart) }}</small>
           </div><p
@@ -169,7 +177,13 @@ async function execute() {
                 @click="confirm(`/trips/${item.tripId}/${item.paused ? 'resume' : 'pause'}`, item.paused ? '恢复招募？' : '暂停招募？')"
               >
                 {{ item.paused ? '恢复招募' : '暂停招募' }}
-              </button><RouterLink v-if="item.role==='OWNER' && tab==='owner' && item.status==='ACTIVE' && !item.paused" class="button outline" :to="`/trips/${item.tripId}/edit`">编辑</RouterLink><button
+              </button><RouterLink
+                v-if="item.role==='OWNER' && tab==='owner' && item.status==='ACTIVE' && !item.paused"
+                class="button outline"
+                :to="`/trips/${item.tripId}/edit`"
+              >
+                编辑
+              </RouterLink><button
                 v-if="item.role==='OWNER' && tab==='owner' && item.status==='ACTIVE'"
                 class="button danger"
                 @click="confirm(`/trips/${item.tripId}/cancel`,'确认取消行程？',{confirmed:true})"
@@ -210,7 +224,7 @@ async function execute() {
           :key="item.applicationId"
           class="applicant"
         >
-          <RouterLink :to="`/users/${item.userId}/profile`">
+          <RouterLink :to="{ path: `/users/${item.userId}/profile`, query: { returnTo: route.fullPath } }">
             {{ item.applicant?.nickname || `申请者 #${item.userId}` }}
           </RouterLink><p>{{ item.note || '未填写申请说明' }}</p><div class="action-row">
             <button
@@ -245,6 +259,7 @@ async function execute() {
     <ConfirmDialog
       :open="!!action"
       :title="action?.title || ''"
+      :tone="action && (action.url.startsWith('/trip-drafts/') || /\/(cancel|leave|reject)$/.test(action.url)) ? 'danger' : 'primary'"
       :busy="busy"
       @close="action=null"
       @confirm="execute"

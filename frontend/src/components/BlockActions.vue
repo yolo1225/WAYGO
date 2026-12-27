@@ -1,36 +1,50 @@
 <script setup lang="ts">
-import { ref, watch } from 'vue'
+import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { apiClient } from '../api/client'
 import { apiError } from '../composables/useCollection'
 import { useSessionStore } from '../stores/session'
+import { useBlockStore } from '../stores/blocks'
 import ConfirmDialog from './ConfirmDialog.vue'
 const props = defineProps<{ userId: string }>()
 const emit = defineEmits<{ changed: [] }>()
 const session = useSessionStore()
-const expanded = ref(false), ownBlock = ref(false), loading = ref(false), busy = ref(false), error = ref(''), confirm = ref(false)
+const blocks = useBlockStore()
+const ownBlock = computed(() => blocks.userIds.includes(props.userId))
+const loading = computed(() => !blocks.initialized || blocks.loading)
+const root = ref<HTMLElement | null>(null)
+const trigger = ref<HTMLButtonElement>()
+const expanded = ref(false), busy = ref(false), error = ref(''), confirm = ref(false)
+function onDocumentClick(event: MouseEvent) {
+  if (expanded.value && root.value && !root.value.contains(event.target as Node)) expanded.value = false
+}
+function onKeydown(event: KeyboardEvent) {
+  if (event.key === 'Escape' && expanded.value) { expanded.value = false; trigger.value?.focus() }
+}
+onMounted(() => {
+  document.addEventListener('click', onDocumentClick)
+  document.addEventListener('keydown', onKeydown)
+})
+onBeforeUnmount(() => {
+  document.removeEventListener('click', onDocumentClick)
+  document.removeEventListener('keydown', onKeydown)
+  generation++
+})
 let generation = 0
-watch(() => props.userId, async userId => {
-  const request = ++generation
-  expanded.value = false; ownBlock.value = false; error.value = ''; loading.value = true; confirm.value = false
-  try {
-    let cursor: string | null = null
-    do {
-      const response: { data: { items: { userId: string }[]; nextCursor: string | null } } = await apiClient.get('/me/blocks', { params: { limit: 100, ...(cursor ? { cursor } : {}) } })
-      if (request !== generation) return
-      if (response.data.items.some(item => item.userId === userId)) { ownBlock.value = true; break }
-      cursor = response.data.nextCursor
-    } while (cursor)
-  } catch (reason) { if (request === generation) error.value = apiError(reason) }
-  finally { if (request === generation) loading.value = false }
+watch(() => props.userId, async () => {
+  generation++
+  expanded.value = false; error.value = ''; confirm.value = false
+  await blocks.refresh()
 }, { immediate: true })
 async function execute() {
   if (busy.value) return
   const target = props.userId
+  const nextBlocked = !ownBlock.value, actor = session.account?.userId, request = generation
   busy.value = true; error.value = ''
   try {
-    if (ownBlock.value) await apiClient.delete(`/me/blocks/${target}`)
-    else await apiClient.put(`/me/blocks/${target}`)
-    if (props.userId === target) { ownBlock.value = !ownBlock.value; confirm.value = false; expanded.value = false; emit('changed') }
+    if (nextBlocked) await apiClient.put(`/me/blocks/${target}`)
+    else await apiClient.delete(`/me/blocks/${target}`)
+    if (session.account?.userId === actor) blocks.setBlocked(target, nextBlocked)
+    if (props.userId === target && request === generation) { confirm.value = false; expanded.value = false; emit('changed') }
   } catch (reason) { if (props.userId === target) error.value = apiError(reason) }
   finally { busy.value = false }
 }
@@ -38,9 +52,11 @@ async function execute() {
 <template>
   <div
     v-if="userId !== session.account?.userId"
+    ref="root"
     class="block-actions"
   >
     <button
+      ref="trigger"
       type="button"
       class="button outline"
       :aria-expanded="expanded"
@@ -56,27 +72,37 @@ async function execute() {
         type="button"
         class="text-button"
         :disabled="loading || busy"
-        @click="confirm = true"
+        @click="confirm = true; expanded = false"
       >
         {{ ownBlock ? '解除拉黑' : '拉黑' }}
       </button>
       <RouterLink
         class="text-button"
         :to="{ path: '/my-reports', query: { targetKind: 'USER', targetId: userId } }"
+        @click="expanded = false"
       >
         举报用户
       </RouterLink>
     </div>
     <p
-      v-if="error && !confirm"
+      v-if="(error || blocks.error) && !confirm"
       class="form-error"
       role="alert"
     >
-      {{ error }}
+      {{ error || blocks.error }}
+      <button
+        v-if="blocks.error"
+        type="button"
+        class="text-button"
+        @click="blocks.refresh(true)"
+      >
+        重试关系状态
+      </button>
     </p>
     <ConfirmDialog
       :open="confirm"
       :title="ownBlock ? '解除拉黑' : '拉黑用户'"
+      :tone="ownBlock ? 'primary' : 'danger'"
       :busy="busy"
       @close="confirm = false"
       @confirm="execute"
@@ -87,7 +113,7 @@ async function execute() {
         class="form-error"
         role="alert"
       >
-        {{ error }}
+        {{ error || blocks.error }}
       </p>
     </ConfirmDialog>
   </div>

@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { useToast } from '../composables/useToast'
 import { computed, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { apiClient } from '../api/client'
@@ -10,6 +11,7 @@ import FeedbackState from '../components/FeedbackState.vue'
 import ConfirmDialog from '../components/ConfirmDialog.vue'
 import TripContacts from '../components/TripContacts.vue'
 import SlidePanel from '../components/SlidePanel.vue'
+import TripLoading from '../components/TripLoading.vue'
 const route = useRoute()
 const router = useRouter()
 const backToTrips = (() => {
@@ -35,18 +37,46 @@ const canApply = computed(() => {
   const current = trip.value
   return !!current && !!active.value && !current.paused && current.remainingSeats > 0 && (!current.viewerApplicationStatus || current.viewerApplicationStatus === 'WITHDRAWN')
 })
+const applyButtonLabel = computed(() => {
+  const current = trip.value
+  if (!current) return '申请加入'
+  if (current.viewerApplicationStatus && current.viewerApplicationStatus !== 'WITHDRAWN') return applicationLabel.value
+  if (status.value) return '申请已提交'
+  if (!active.value) return tripStatus(current)
+  if (current.paused) return '已暂停招募'
+  if (current.remainingSeats < 1) return '当前已满员'
+  return '申请加入'
+})
+const applyDisabledHint = computed(() => {
+  const current = trip.value
+  if (!current || canApply.value) return '待审核申请不占名额，最终结果以发布者确认为准。'
+  if (current.viewerApplicationStatus === 'PENDING') return '你已提交申请，正在等待发布者审核，可在「我的申请」查看进展。'
+  if (current.viewerApplicationStatus === 'ACCEPTED') return '你已加入本次同行。'
+  if (current.viewerApplicationStatus === 'REJECTED') return '本次申请未被接受，暂不可重复申请。'
+  if (current.viewerApplicationStatus === 'TERMINATED') return '你的申请或同行安排已终止，暂不可再次申请。'
+  if (current.paused) return '发布者当前已暂停招募，暂不接收新申请。'
+  if (current.remainingSeats < 1) return '当前同行名额已满。'
+  return '当前行程已结束或已取消，暂不可申请。'
+})
 async function load() {
   const current = ++generation
-  trip.value = null; loading.value = true; error.value = ''; status.value = ''; action.value = ''
+  if (trip.value?.tripId !== String(route.params.id)) trip.value = null
+  loading.value = true; error.value = ''; status.value = ''; action.value = ''
   try { const response = await apiClient.get<Trip>(`/trips/${encodeURIComponent(String(route.params.id))}`); if (current === generation) trip.value = response.data }
-  catch (reason) { if (current === generation) error.value = (reason as {response?: {status?: number}}).response?.status === 404 ? '这条行程当前不可见或已不存在。' : apiError(reason) }
+  catch (reason) {
+    if (current === generation) {
+      const code = (reason as {response?: {status?: number}}).response?.status
+      if (code && [401, 403, 404].includes(code)) trip.value = null
+      error.value = code === 404 ? '这条行程当前不可见或已不存在。' : apiError(reason)
+    }
+  }
   finally { if (current === generation) loading.value = false }
 }
 watch(() => route.params.id, load, { immediate: true })
 function confirm(kind: string) { actionError.value = ''; operationKey = globalThis.crypto.randomUUID(); action.value = kind }
 async function execute() {
   if (!trip.value || busy.value) return
-  busy.value = true; actionError.value = ''
+  status.value = ''; busy.value = true; actionError.value = ''
   try {
     const id = trip.value.tripId
     if (action.value === 'apply') {
@@ -64,11 +94,13 @@ async function execute() {
 }
 async function consult() {
   if (!trip.value || busy.value) return
-  busy.value = true; actionError.value = ''
+  status.value = ''; busy.value = true; actionError.value = ''
   try { const response = await apiClient.post(`/trips/${trip.value.tripId}/consultation`); await router.push(`/messages/${response.data.conversationId}`) }
   catch (reason) { actionError.value = apiError(reason, true) }
   finally { busy.value = false }
 }
+const toast = useToast()
+watch(status, value => { if (value) toast.success(value) })
 </script>
 
 <template>
@@ -93,13 +125,35 @@ async function consult() {
     >
       ← 返回行程大厅
     </RouterLink>
+    <p
+      class="loading-status"
+      role="status"
+    >
+      {{ loading ? '正在载入行程详情…' : '' }}
+    </p>
+    <TripLoading
+      v-if="!trip && loading"
+      detail
+    />
     <FeedbackState
-      v-if="!trip"
+      v-else-if="!trip"
       :loading="loading"
       :error="error"
       @retry="load"
     />
     <template v-else>
+      <p
+        v-if="error"
+        class="form-error"
+        role="alert"
+      >
+        {{ error }} <button
+          class="text-button"
+          @click="load"
+        >
+          重新尝试
+        </button>
+      </p>
       <div class="detail-title">
         <div>
           <p class="eyebrow">
@@ -110,15 +164,7 @@ async function consult() {
           :class="tripStatus(trip) === '招募中' ? 'open' : 'paused'"
         >{{ tripStatus(trip) }}</span>
       </div>
-      <p
-        v-if="status"
-        class="success"
-        role="status"
-      >
-        {{ status }} <RouterLink to="/my-applications">
-          查看我的申请
-        </RouterLink>
-      </p>
+
       <div class="detail-grid">
         <div class="detail-main">
           <article class="surface">
@@ -144,7 +190,7 @@ async function consult() {
             <div class="surface-head">
               <h2>发布者</h2><RouterLink
                 class="text-button"
-                :to="`/users/${trip.owner.userId}/profile`"
+                :to="{ path: `/users/${trip.owner.userId}/profile`, query: { returnTo: route.fullPath } }"
               >
                 查看资料 →
               </RouterLink>
@@ -203,14 +249,14 @@ async function consult() {
                 :disabled="busy || !canApply"
                 @click="confirm('apply')"
               >
-                申请加入
+                {{ applyButtonLabel }}
               </button><button
                 class="button outline wide"
                 :disabled="busy || !active"
                 @click="consult"
               >
                 咨询行程
-              </button><p>待审核申请不占名额，最终结果以发布者确认为准。</p>
+              </button><p>{{ applyDisabledHint }}</p>
             </template>
             <button
               class="button outline wide mobile-more-button"
@@ -263,7 +309,7 @@ async function consult() {
             :disabled="busy || !canApply"
             @click="confirm('apply')"
           >
-            {{ trip.viewerApplicationStatus ? applicationLabel : status ? '申请已提交' : trip.remainingSeats < 1 ? '当前已满员' : '申请加入' }}
+            {{ applyButtonLabel }}
           </button>
         </div>
       </div>
@@ -335,6 +381,7 @@ async function consult() {
     <ConfirmDialog
       :open="!!action"
       :title="action === 'apply' ? '申请加入这条行程' : action === 'cancel' ? '确认取消行程' : action === 'resume' ? '恢复招募' : '暂停招募'"
+      :tone="action === 'cancel' ? 'danger' : 'primary'"
       :busy="busy"
       confirm-label="确认提交"
       @close="action = ''"

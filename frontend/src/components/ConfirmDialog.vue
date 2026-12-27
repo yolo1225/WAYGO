@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { useId, ref, watch, onBeforeUnmount } from 'vue'
-const props = defineProps<{ open: boolean; title: string; busy?: boolean; confirmLabel?: string }>()
+const props = defineProps<{ open: boolean; title: string; busy?: boolean; confirmLabel?: string; tone?: 'primary' | 'danger' }>()
 const emit = defineEmits<{ close: []; confirm: [] }>()
 const dialog = ref<HTMLDialogElement>()
 const titleId = `confirm-${useId()}`
@@ -30,7 +30,8 @@ onBeforeUnmount(() => dialog.value?.close())
       >
         返回
       </button><button
-        class="button primary"
+        class="button"
+        :class="tone === 'danger' ? 'danger danger-solid' : 'primary'"
         :disabled="busy"
         @click="emit('confirm')"
       >

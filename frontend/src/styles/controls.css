@@ -1,0 +1,90 @@
+.button,.primary-btn,.secondary-btn {
+  display:inline-flex;
+  align-items:center;
+  justify-content:center;
+  gap:8px;
+  min-width:0;
+  min-height:48px;
+  padding:11px 16px;
+  border:1px solid transparent;
+  border-radius:8px;
+  font-size:14px;
+  font-weight:600;
+  line-height:1.45;
+  text-align:center;
+  text-decoration:none;
+  transition:color .16s,border-color .16s,background-color .16s,transform .12s
+}
+
+.button:hover,.primary-btn:hover,.secondary-btn:hover {
+  text-decoration:none
+}
+
+.button.primary,.primary-btn {
+  color:white;
+  background:var(--waygo-ink)
+}
+
+.button.primary:hover,.primary-btn:hover {
+  color:white;
+  background:#303942
+}
+
+.button.outline,.secondary-btn {
+  color:var(--waygo-primary-deep);
+  border-color:#9aa9b1;
+  background:white
+}
+
+.button.outline:hover {
+  background:var(--waygo-primary-container)
+}
+
+.button.blue {
+  color:white;
+  background:var(--waygo-primary)
+}
+
+.button.danger {
+  color:var(--waygo-error);
+  border-color:#ce827c;
+  background:white
+}
+
+.button.wide {
+  width:100%
+}
+
+.button.small {
+  min-height:44px;
+  padding:8px 12px;
+  font-size:13px
+}
+
+.button:disabled,.primary-btn:disabled,.secondary-btn:disabled,button:disabled {
+  cursor:not-allowed;
+  opacity:.58
+}
+
+.text-button {
+  display:inline-flex;
+  align-items:center;
+  justify-content:center;
+  min-height:44px;
+  padding:8px 12px;
+  border:0;
+  color:var(--waygo-primary-deep);
+  background:transparent;
+  font-size:14px;
+  font-weight:600
+}
+
+.back {
+  display:inline-flex;
+  align-items:center;
+  gap:8px;
+  min-height:44px;
+  margin:0 0 12px;
+  font-size:14px;
+  font-weight:600
+}

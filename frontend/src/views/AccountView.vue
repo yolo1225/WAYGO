@@ -121,9 +121,18 @@ watch(() => route.path, () => {
 </script>
 
 <template>
-  <section class="workspace-page auth-page">
-    <div class="auth-frame">
-      <aside class="auth-side">
+  <section
+    class="workspace-page auth-page"
+    :class="{ 'profile-edit-page': path() === '/profile/edit' }"
+  >
+    <div
+      class="auth-frame"
+      :class="{ 'single-column': path() === '/profile/edit' }"
+    >
+      <aside
+        v-if="path() !== '/profile/edit'"
+        class="auth-side"
+      >
         <div class="brand-light">
           <b
             class="arrow-mark"
@@ -149,7 +158,10 @@ watch(() => route.path, () => {
             WAYGO · 维途
           </p>
           <h1>{{ pageTitle() }}</h1>
-          <p class="lede">
+          <p
+            v-if="path() !== '/profile/edit'"
+            class="lede"
+          >
             让每一次出发，都有人同行。
           </p>
           <form
@@ -279,7 +291,7 @@ watch(() => route.path, () => {
             ></label>
             <RouterLink
               v-if="path() === '/profile' && session.profile"
-              :to="`/users/${session.profile.userId}/profile`"
+              :to="{ path: `/users/${session.profile.userId}/profile`, query: { returnTo: route.fullPath } }"
             >
               查看公开资料
             </RouterLink>
@@ -336,3 +348,23 @@ watch(() => route.path, () => {
     </div>
   </section>
 </template>
+
+<style scoped>
+.auth-frame.single-column {
+  grid-template-columns: minmax(0, 1fr);
+  min-height: 0;
+  max-width: 640px;
+  margin-inline: auto;
+}
+.profile-edit-page .auth-main {
+  padding: 32px;
+}
+.profile-edit-page .auth-card {
+  max-width: 520px;
+}
+@media (max-width: 599px) {
+  .profile-edit-page .auth-main {
+    padding: 20px 16px;
+  }
+}
+</style>

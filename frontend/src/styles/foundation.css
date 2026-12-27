@@ -1,0 +1,132 @@
+:root {
+  color-scheme:light;
+  font-family:Inter,"PingFang SC","Microsoft YaHei",sans-serif;
+  font-synthesis:none;
+  text-rendering:optimizeLegibility;
+  font-size:16px;
+  --waygo-primary:#3454e6;
+  --waygo-primary-deep:#243a9b;
+  --waygo-primary-container:#e9edff;
+  --waygo-highlight:#d8f650;
+  --waygo-canvas:#f2f4f6;
+  --waygo-surface:#fff;
+  --waygo-surface-soft:#f6f7f8;
+  --waygo-ink:#20252b;
+  --waygo-muted:#5a6871;
+  --waygo-outline:#d8dee2;
+  --waygo-outline-strong:#aebac0;
+  --waygo-error:#b3261e;
+  --waygo-error-soft:#fae9e5;
+  --waygo-success:#2e6b46;
+  --waygo-success-soft:#e2f0e5;
+  --waygo-container:1056px;
+  --waygo-container-gutter:24px;
+  --waygo-mobile-nav-height:64px;
+  --waygo-task-actions-height:72px
+}
+
+*,*::before,*::after {
+  box-sizing:border-box
+}
+
+html {
+  min-width:320px;
+  background:var(--waygo-canvas);
+  scroll-padding-top:88px;
+  scrollbar-gutter:stable
+}
+
+body {
+  min-width:320px;
+  margin:0;
+  color:var(--waygo-ink);
+  background:var(--waygo-canvas);
+  font-size:16px;
+  line-height:1.55
+}
+
+h1,h2,h3,h4,p {
+  margin-top:0
+}
+
+h1,h2,h3,h4 {
+  line-height:1.3;
+  letter-spacing:-.02em
+}
+
+a {
+  color:var(--waygo-primary);
+  text-decoration:none;
+  text-underline-offset:.18em
+}
+
+a:hover {
+  text-decoration:underline
+}
+
+button,input,textarea,select {
+  font:inherit
+}
+
+button,summary {
+  cursor:pointer
+}
+
+button {
+  color:inherit
+}
+
+button:disabled {
+  cursor:not-allowed;
+  opacity:.58
+}
+
+input,select,textarea {
+  min-width:0;
+  max-width:100%
+}
+
+input:not([type=file]),select,textarea {
+  width:100%;
+  min-height:48px;
+  padding:12px 14px;
+  border:1px solid var(--waygo-outline-strong);
+  border-radius:8px;
+  color:var(--waygo-ink);
+  background:white;
+  font-size:16px
+}
+
+input::placeholder,textarea::placeholder {
+  color:#596771;
+  opacity:1
+}
+
+textarea {
+  resize:vertical
+}
+
+label {
+  display:grid;
+  gap:8px;
+  font-size:14px;
+  font-weight:600
+}
+
+small {
+  font-size:12px
+}
+
+.van-icon {
+  vertical-align:-1px
+}
+
+:focus-visible {
+  outline:3px solid var(--waygo-primary);
+  outline-offset:3px
+}
+
+::selection {
+  color:var(--waygo-ink);
+  background:var(--waygo-highlight)
+}

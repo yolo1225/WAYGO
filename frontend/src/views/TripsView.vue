@@ -1,11 +1,13 @@
 <script setup lang="ts">
-import { computed, ref, watch } from 'vue'
+import { computed, onBeforeUnmount, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { useCollection } from '../composables/useCollection'
 import type { Trip } from '../api/types'
 import FeedbackState from '../components/FeedbackState.vue'
 import TripCard from '../components/TripCard.vue'
 import SlidePanel from '../components/SlidePanel.vue'
+import PlacePicker from '../components/PlacePicker.vue'
+import TripLoading from '../components/TripLoading.vue'
 const route = useRoute()
 const router = useRouter()
 const origin = ref(String(route.query.origin || ''))
@@ -16,7 +18,15 @@ const departureFrom = ref(String(route.query.departureFrom || ''))
 const departureTo = ref(String(route.query.departureTo || ''))
 const seats = ref(String(route.query.minSeats || '1'))
 const validation = ref('')
-const filtersOpen = ref(false)
+const desktopFiltersOpen = ref(false)
+const mobileFiltersOpen = ref(false)
+const clock = ref(Date.now())
+const dateTimer = setInterval(() => { clock.value = Date.now() }, 60000)
+onBeforeUnmount(() => clearInterval(dateTimer))
+const datePresets = computed(() => ['今天', '明天', '后天'].map((label, offset) => ({
+  label, value: new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Shanghai', year: 'numeric', month: '2-digit', day: '2-digit' }).format(new Date(clock.value + offset * 86400000)),
+})))
+function pickDate(value: string) { date.value = date.value === value ? '' : value; search() }
 const url = computed(() => {
   const params = new URLSearchParams({ sort: 'DEPARTURE', minSeats: String(route.query.minSeats || '1') })
   for (const key of ['origin', 'destination', 'travelMode']) if (typeof route.query[key] === 'string') params.set(key, route.query[key])
@@ -44,19 +54,6 @@ const activeAdvancedCount = computed(() => {
   if (seats.value && seats.value !== '1') count++
   return count
 })
-function formatShanghaiDate(offsetDays: number) {
-  const target = new Date(Date.now() + offsetDays * 86400000)
-  return target.toLocaleDateString('en-CA', { timeZone: 'Asia/Shanghai' })
-}
-const datePresets = computed(() => [
-  { label: '今天', value: formatShanghaiDate(0) },
-  { label: '明天', value: formatShanghaiDate(1) },
-  { label: '后天', value: formatShanghaiDate(2) },
-])
-function pickDate(value: string) {
-  date.value = date.value === value ? '' : value
-  search()
-}
 function swapStations() {
   const nextOrigin = destination.value
   const nextDestination = origin.value
@@ -114,23 +111,34 @@ function clear() { origin.value = ''; destination.value = ''; date.value = ''; m
               aria-hidden="true"
             />
           </button>
-          <label><i aria-hidden="true">A</i><span><small>FROM</small><input
-            v-model="origin"
-            aria-label="出发地"
-            placeholder="从哪里出发"
-            maxlength="120"
-          ></span></label><label><i aria-hidden="true">B</i><span><small>TO</small><input
-            v-model="destination"
-            aria-label="目的地"
-            placeholder="想去哪里"
-            maxlength="120"
-          ></span></label>
+          <div class="station-field">
+            <i aria-hidden="true">A</i><span><small>FROM</small><PlacePicker
+              v-model="origin"
+              label="出发地"
+              field="search-origin"
+              compact
+              optional
+              placeholder="从哪里出发"
+              :maxlength="120"
+            /></span>
+          </div><div class="station-field">
+            <i aria-hidden="true">B</i><span><small>TO</small><PlacePicker
+              v-model="destination"
+              label="目的地"
+              field="search-destination"
+              compact
+              optional
+              placeholder="想去哪里"
+              :maxlength="120"
+            /></span>
+          </div>
         </div>
         <div class="filters">
           <label class="filter-control"><span>日期</span><input
             v-model="date"
             type="date"
             aria-label="出发日期"
+            @change="search"
           ></label>
           <div
             class="quick-dates"
@@ -141,7 +149,7 @@ function clear() { origin.value = ''; destination.value = ''; date.value = ''; m
               v-for="preset in datePresets"
               :key="preset.value"
               type="button"
-              class="chip chip-compact"
+              class="chip"
               :class="{ on: date === preset.value }"
               :aria-pressed="date === preset.value"
               @click="pickDate(preset.value)"
@@ -152,6 +160,7 @@ function clear() { origin.value = ''; destination.value = ''; date.value = ''; m
           <label class="filter-control"><select
             v-model="mode"
             aria-label="出行方式"
+            @change="search"
           ><option value="">全部方式</option><option value="TAXI">一起打车</option><option value="HAS_CAR">已有车辆</option><option value="EITHER">方式均可</option></select></label><button
             class="chip on"
             type="submit"
@@ -160,9 +169,9 @@ function clear() { origin.value = ''; destination.value = ''; date.value = ''; m
           </button>
         </div>
         <details
-          :open="filtersOpen"
+          :open="desktopFiltersOpen"
           class="advanced-filters"
-          @toggle="filtersOpen = ($event.target as HTMLDetailsElement).open"
+          @toggle="desktopFiltersOpen = ($event.target as HTMLDetailsElement).open"
         >
           <summary>
             <span>更多筛选<span
@@ -193,6 +202,19 @@ function clear() { origin.value = ''; destination.value = ''; date.value = ''; m
             </button>
           </div>
         </details>
+        <button
+          type="button"
+          class="button outline mobile-filters-trigger"
+          @click="mobileFiltersOpen = true"
+        >
+          <span>更多筛选<span
+            v-if="activeAdvancedCount"
+            class="filter-badge"
+          >{{ activeAdvancedCount }}</span></span><van-icon
+            name="sliders"
+            aria-hidden="true"
+          />
+        </button>
         <p
           v-if="validation"
           class="form-error"
@@ -207,8 +229,15 @@ function clear() { origin.value = ''; destination.value = ''; date.value = ''; m
           aria-hidden="true"
         />按出发时间排序</span>
       </div>
+      <p
+        class="loading-status"
+        role="status"
+      >
+        {{ !trips.length && loading ? '正在载入行程…' : '' }}
+      </p>
+      <TripLoading v-if="!trips.length && loading" />
       <FeedbackState
-        v-if="!trips.length && (!initialized || loading || error)"
+        v-else-if="!trips.length && (!initialized || error)"
         :loading="loading"
         :error="error"
         title="当前没有可申请的行程"
@@ -277,20 +306,20 @@ function clear() { origin.value = ''; destination.value = ''; date.value = ''; m
       </button>
     </section>
     <SlidePanel
-      :open="filtersOpen"
+      :open="mobileFiltersOpen"
       title="更多筛选"
-      @close="filtersOpen = false"
+      @close="mobileFiltersOpen = false"
     >
       <div class="panel-filter-fields">
-        <label class="filter-control">最早出发<input
+        <label class="filter-control"><span>最早出发</span><input
           v-model="departureFrom"
           type="time"
           aria-label="最早出发时间"
-        ></label><label class="filter-control">最晚出发<input
+        ></label><label class="filter-control"><span>最晚出发</span><input
           v-model="departureTo"
           type="time"
           aria-label="最晚出发时间"
-        ></label><label>最少余位<select
+        ></label><label class="filter-control"><span>最少余位</span><select
           v-model="seats"
           aria-label="最少余位"
         ><option value="1">至少 1 个余位</option><option value="2">至少 2 个余位</option><option value="3">至少 3 个余位</option></select></label>
@@ -299,13 +328,13 @@ function clear() { origin.value = ''; destination.value = ''; date.value = ''; m
           <button
             class="button outline"
             type="button"
-            @click="clear(); filtersOpen = false"
+            @click="clear(); mobileFiltersOpen = false"
           >
             清除筛选
           </button><button
             class="button primary"
             type="button"
-            @click="search(); filtersOpen = false"
+            @click="search(); mobileFiltersOpen = false"
           >
             应用筛选
           </button>

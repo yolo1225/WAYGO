@@ -1,5 +1,6 @@
 <script setup lang="ts">
-import { ref } from 'vue'
+import { useToast } from '../composables/useToast'
+import { ref, watch } from 'vue'
 import { apiClient } from '../api/client'
 import { applicationStates, dateLabel } from '../api/types'
 import { apiError, useCollection } from '../composables/useCollection'
@@ -11,7 +12,9 @@ const filter=ref(''), selected=ref<Application|null>(null),busy=ref(false),actio
 const {items,loading,error,nextCursor,load}=useCollection<Application>(()=>`/me/applications?status=${filter.value}`)
 let key=''
 function confirm(item:Application){selected.value=item;key=crypto.randomUUID();actionError.value=''}
-async function withdraw(){if(!selected.value||busy.value)return;busy.value=true;actionError.value='';try{await apiClient.post(`/applications/${selected.value.applicationId}/withdraw`,undefined,{headers:{'Idempotency-Key':key}});selected.value=null;status.value='申请已撤回。';await load()}catch(reason){actionError.value=apiError(reason,true)}finally{busy.value=false}}
+async function withdraw(){if(!selected.value||busy.value)return;status.value='';busy.value=true;actionError.value='';try{await apiClient.post(`/applications/${selected.value.applicationId}/withdraw`,undefined,{headers:{'Idempotency-Key':key}});selected.value=null;status.value='申请已撤回。';await load()}catch(reason){actionError.value=apiError(reason,true)}finally{busy.value=false}}
+const toast = useToast()
+watch(status, value => { if (value) toast.success(value) })
 </script>
 <template>
   <section class="page">
@@ -38,13 +41,7 @@ async function withdraw(){if(!selected.value||busy.value)return;busy.value=true;
       >
         {{ label }}
       </button>
-    </div><p
-      v-if="status"
-      class="success"
-      role="status"
-    >
-      {{ status }}
-    </p><FeedbackState
+    </div><FeedbackState
       v-if="loading && !items.length || error || !items.length"
       :loading="loading"
       :error="error"
@@ -61,7 +58,10 @@ async function withdraw(){if(!selected.value||busy.value)return;busy.value=true;
         class="surface"
       >
         <div class="card-top">
-          <b>申请 #{{ item.applicationId }}</b><span class="badge">{{ applicationStates[item.status] || item.status }}</span>
+          <b>申请 #{{ item.applicationId }}</b><span
+            class="badge"
+            :class="item.endReason === 'LEFT' ? 'withdrawn' : item.status === 'ACCEPTED' ? 'accepted' : item.status === 'PENDING' ? 'review' : item.status === 'WITHDRAWN' ? 'withdrawn' : 'cancelled'"
+          >{{ item.endReason === 'LEFT' ? '已退出' : (applicationStates[item.status] || item.status) }}</span>
         </div><div class="application-route">
           <b>{{ item.tripSummary?.originText || '行程' }} → {{ item.tripSummary?.destinationText || `#${item.tripId}` }}</b><small v-if="item.tripSummary?.departureStart">{{ dateLabel(item.tripSummary.departureStart) }}</small>
         </div><p
@@ -69,7 +69,10 @@ async function withdraw(){if(!selected.value||busy.value)return;busy.value=true;
           class="muted"
         >
           {{ reasonLabels[item.endReason || item.closeReason || ''] || item.endReason || item.closeReason }}
-        </p><p class="privacy-note">
+        </p><p
+          v-if="!item.tripSummary?.originText"
+          class="privacy-note"
+        >
           行程不可访问时仍保留申请结果和必要摘要。
         </p><div class="action-row">
           <RouterLink
@@ -84,7 +87,7 @@ async function withdraw(){if(!selected.value||busy.value)return;busy.value=true;
           >
             撤回申请
           </button><RouterLink
-            v-if="item.status==='ACCEPTED'"
+            v-if="item.status==='ACCEPTED' && item.endReason !== 'LEFT'"
             class="button primary"
             to="/my-trips?tab=member"
           >
@@ -102,6 +105,7 @@ async function withdraw(){if(!selected.value||busy.value)return;busy.value=true;
     </div><ConfirmDialog
       :open="!!selected"
       title="确认撤回这次申请？"
+      tone="danger"
       :busy="busy"
       @close="selected=null"
       @confirm="withdraw"

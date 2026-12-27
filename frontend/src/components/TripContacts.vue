@@ -1,12 +1,14 @@
 <script setup lang="ts">
+import { useToast } from '../composables/useToast'
 import { ref, watch, onMounted, onBeforeUnmount } from 'vue'
 import { apiClient } from '../api/client'
 import { apiError, useCollection } from '../composables/useCollection'
 import { useSessionStore } from '../stores/session'
+import { useRealtimeStore } from '../stores/realtime'
 import ConfirmDialog from './ConfirmDialog.vue'
 import FeedbackState from './FeedbackState.vue'
 const props=defineProps<{tripId:string}>()
-const session=useSessionStore()
+const session=useSessionStore(), realtime=useRealtimeStore()
 interface Member {userId:string;nickname?:string;role:string}
 interface Request {requestId:string;requesterId:string;recipientId:string;status:string;requesterDecision:string;recipientDecision:string;cards:{cardId:string;senderId:string;valid?:boolean}[]}
 const members=useCollection<Member>(()=>`/trips/${encodeURIComponent(props.tripId)}/members`)
@@ -16,45 +18,27 @@ let key='', revealGeneration=0
 watch(()=>props.tripId,()=>{revealGeneration++;revealed.value=null;cardValue.value='';shareId.value='';action.value=null})
 function confirm(url:string,title:string,body?:object){key=crypto.randomUUID();error.value='';action.value={url,title,body}}
 function share(){if(!cardValue.value.trim())return;confirm(`/contact-requests/${shareId.value}/cards`,'确认分享自己的联系方式？',{kind:cardKind.value,value:cardValue.value.trim(),confirmed:true})}
-async function execute(){if(!action.value||busy.value)return;busy.value=true;error.value='';try{const a=action.value;if(a.url.startsWith('/contact-cards/'))await apiClient.delete(a.url);else await apiClient.post(a.url,a.body,{headers:{'Idempotency-Key':key}});action.value=null;cardValue.value='';shareId.value='';revealed.value=null;status.value='操作已由服务端确认。';await requests.load()}catch(reason){error.value=apiError(reason,true)}finally{busy.value=false}}
-async function reveal(id:string){const request=++revealGeneration;revealed.value=null;error.value='';try{const response=await apiClient.get(`/contact-cards/${id}`,{headers:{'Cache-Control':'no-store'}});if(request===revealGeneration)revealed.value=response.data}catch(reason){if(request===revealGeneration)error.value=apiError(reason,true)}}
-let privacySocket: WebSocket | null=null, disposed=false, privacyConnecting=false
+async function execute(){if(!action.value||busy.value)return;status.value='';busy.value=true;error.value='';try{const a=action.value;if(a.url.startsWith('/contact-cards/'))await apiClient.delete(a.url);else await apiClient.post(a.url,a.body,{headers:{'Idempotency-Key':key}});action.value=null;cardValue.value='';shareId.value='';revealed.value=null;status.value='操作已由服务端确认。';await requests.load()}catch(reason){error.value=apiError(reason,true)}finally{busy.value=false}}
+async function reveal(id:string){if(!realtime.ready){error.value='实时连接恢复后可重新查看卡片。';return;}const request=++revealGeneration;revealed.value=null;error.value='';try{const response=await apiClient.get(`/contact-cards/${id}`,{headers:{'Cache-Control':'no-store'}});if(request===revealGeneration)revealed.value=response.data}catch(reason){if(request===revealGeneration)error.value=apiError(reason,true)}}
 function clearPrivate(){revealGeneration++;revealed.value=null;cardValue.value='';shareId.value='';action.value=null}
-function refreshPrivacy(){clearPrivate();void members.load();void requests.load()}
-async function connectPrivacy(){
-  if(disposed||privacyConnecting||privacySocket)return
-  privacyConnecting=true
-  try {
-    const csrf=await apiClient.get<{token:string}>('/auth/csrf')
-    if(disposed)return
-    const ws=new WebSocket(`${location.protocol==='https:'?'wss:':'ws:'}//${location.host}/ws/v1`)
-    privacySocket=ws
-    ws.onopen=()=>ws.send(JSON.stringify({type:'session.init',csrfToken:csrf.data.token}))
-    ws.onmessage=event=>{
-      if(disposed)return
-      try {const frame=JSON.parse(event.data);if((frame.type==='conversation.changed'&&!frame.conversationId)||frame.type==='notifications.changed')refreshPrivacy()}catch { clearPrivate() }
-    }
-    ws.onclose=()=>{privacySocket=null;clearPrivate()}
-  } catch { clearPrivate() }
-  finally { privacyConnecting=false }
-}
-function resumePrivacy(){refreshPrivacy();if(!privacySocket)void connectPrivacy()}
-function visibilityChanged(){if(document.visibilityState==='hidden')clearPrivate();else resumePrivacy()}
-onMounted(()=>{void connectPrivacy();window.addEventListener('focus',resumePrivacy);document.addEventListener('visibilitychange',visibilityChanged)})
-onBeforeUnmount(()=>{disposed=true;clearPrivate();privacySocket?.close();window.removeEventListener('focus',resumePrivacy);document.removeEventListener('visibilitychange',visibilityChanged)})
+function refreshPrivacy(){clearPrivate();members.items.value=[];requests.items.value=[];void members.load();void requests.load()}
+const unsubscribeRealtime = realtime.subscribe(frame => {
+  if (['connection.lost', 'connection.invalid'].includes(frame.type || '')) clearPrivate()
+  if (['session.ready', 'session.refresh', 'notifications.changed'].includes(frame.type || '') || frame.type === 'conversation.changed' && !frame.conversationId) refreshPrivacy()
+})
+function visibilityChanged(){if(document.visibilityState==='hidden')clearPrivate()}
+onMounted(()=>document.addEventListener('visibilitychange',visibilityChanged))
+onBeforeUnmount(()=>{unsubscribeRealtime();clearPrivate();document.removeEventListener('visibilitychange',visibilityChanged)})
 const states:Record<string,string>={PENDING:'待同意',ACCEPTED:'已同意',REJECTED:'已拒绝',COMPLETED:'已完成',CLOSED:'已结束',INVALID:'已失效',INVALIDATED:'已失效'}
 function myDecision(item:Request){return item.requesterId===session.account?.userId?item.requesterDecision:item.recipientDecision}
+function requestPeer(item: Request) { const id = item.requesterId === session.account?.userId ? item.recipientId : item.requesterId; return members.items.value.find(member => member.userId === id)?.nickname || '同行者' }
+const toast = useToast()
+watch(status, value => { if (value) toast.success(value) })
 </script>
 <template>
   <details class="surface">
     <summary>同行成员与联系方式</summary><p class="privacy-note">
       仅双方同意后，可主动分享自己的微信或电话。退出、过期、拉黑或撤回后授权失效。
-    </p><p
-      v-if="status"
-      class="success"
-      role="status"
-    >
-      {{ status }}
     </p><p
       v-if="error && !action"
       class="form-error"
@@ -71,7 +55,7 @@ function myDecision(item:Request){return item.requesterId===session.account?.use
       :key="member.userId"
       class="applicant"
     >
-      <b>{{ member.nickname || `成员 #${member.userId}` }}</b><span class="badge">{{ member.role==='OWNER'?'发布者':'同行者' }}</span><button
+      <b>{{ member.nickname || '同行者（资料不可见）' }}</b><span class="badge">{{ member.role==='OWNER'?'发布者':'同行者' }}</span><button
         v-if="member.userId!==session.account?.userId && member.nickname != null"
         class="text-button"
         @click="confirm(`/trips/${tripId}/contact-requests`,'向这位同行者申请交换联系方式？',{recipientId:member.userId})"
@@ -99,7 +83,7 @@ function myDecision(item:Request){return item.requesterId===session.account?.use
       :key="item.requestId"
       class="applicant"
     >
-      <b>请求 #{{ item.requestId }} · {{ states[item.status] || item.status }}</b><div class="action-row">
+      <b>与{{ requestPeer(item) }}交换联系方式 · {{ states[item.status] || item.status }}</b><div class="action-row">
         <template v-if="item.status==='PENDING' && item.recipientId===session.account?.userId">
           <button
             class="button primary"
@@ -190,6 +174,7 @@ function myDecision(item:Request){return item.requesterId===session.account?.use
     </div><ConfirmDialog
       :open="!!action"
       :title="action?.title || ''"
+      :tone="action && (action.url.startsWith('/contact-cards/') || /\/(reject|close)$/.test(action.url)) ? 'danger' : 'primary'"
       :busy="busy"
       @close="action=null"
       @confirm="execute"

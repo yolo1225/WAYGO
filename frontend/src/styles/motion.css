@@ -1,0 +1,93 @@
+.route-tab-enter-active,.route-forward-enter-active,.route-back-enter-active {
+  transition:opacity .18s cubic-bezier(.22,1,.36,1),transform .18s cubic-bezier(.22,1,.36,1);
+  will-change:opacity,transform
+}
+
+.route-tab-leave-active,.route-forward-leave-active,.route-back-leave-active {
+  transition:opacity .1s ease-out
+}
+
+.route-tab-leave-to,.route-forward-leave-to,.route-back-leave-to {
+  opacity:0
+}
+
+.route-tab-enter-from {
+  opacity:0;
+  transform:translateY(6px)
+}
+
+.route-forward-enter-from {
+  opacity:0;
+  transform:translateX(12px)
+}
+
+.route-back-enter-from {
+  opacity:0;
+  transform:translateX(-12px)
+}
+
+#main-content {
+  position:relative;
+  overflow-x:clip
+}
+
+.state-enter-active,.state-leave-active {
+  transition:opacity .18s,transform .18s
+}
+
+.state-enter-from,.state-leave-to {
+  opacity:0;
+  transform:translateY(6px)
+}
+
+.list-enter-active,.list-leave-active,.list-move {
+  transition:opacity .18s,transform .18s
+}
+
+.list-enter-from,.list-leave-to {
+  opacity:0;
+  transform:translateY(6px)
+}
+
+.list-leave-active {
+  position:absolute;
+  width:calc(100% - 48px)
+}
+
+.message-stack {
+  display:flex;
+  flex-direction:column;
+  gap:12px
+}
+
+.message-enter-active,.message-leave-active {
+  transition:opacity .2s cubic-bezier(.22,1,.36,1),transform .2s cubic-bezier(.22,1,.36,1)
+}
+
+.message-enter-from {
+  opacity:0;
+  transform:translateX(-10px) scale(.98)
+}
+
+.message-enter-from.outgoing {
+  transform:translateX(10px) scale(.98)
+}
+
+.message-enter-from.system-msg {
+  transform:translateY(4px)
+}
+
+.message-leave-to {
+  opacity:0;
+  transform:translateY(-4px)
+}
+
+@media(hover:hover) {
+  .button:hover:not(:disabled),.primary-btn:hover:not(:disabled),.secondary-btn:hover:not(:disabled),.chip:hover:not(:disabled) {
+    transform:translateY(-1px)
+  }
+}
+
+button:active:not(:disabled),.chip:active {
+  transform:translateY(1px)
+}

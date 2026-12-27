@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { useToast } from '../composables/useToast'
 import { computed, onBeforeUnmount, reactive, ref, watch } from 'vue'
 import { onBeforeRouteLeave, useRoute, useRouter } from 'vue-router'
 import { apiClient } from '../api/client'
@@ -72,7 +73,7 @@ function stayOnForm() { resolveLeave?.(false) }
 
 async function saveDraft() {
   if (busy.value || loadFailed.value) return
-  busy.value = true; error.value = ''; status.value = ''
+  status.value = ''; busy.value = true; error.value = ''; status.value = ''
   try {
     const response = draftId.value ? await apiClient.patch(`/trip-drafts/${encodeURIComponent(draftId.value)}`, { version: version.value, fields: fields() }) : await apiClient.post('/trip-drafts', { fields: fields() })
     draftId.value = response.data.draftId; version.value = response.data.version; savedDraftFields = JSON.stringify(fields()); savedForm.value = JSON.stringify(fields()); status.value = '草稿已保存，可在我的行程中恢复。'
@@ -88,7 +89,7 @@ function validate() {
 }
 async function publish() {
   if (busy.value) return
-  busy.value = true; error.value = ''
+  status.value = ''; busy.value = true; error.value = ''
   const payload = editing.value ? { version: version.value, ...(locked.value ? { notes: form.notes, costNotes: form.costNotes } : fields()) } : fields()
   const body = JSON.stringify(payload)
   try {
@@ -109,6 +110,8 @@ async function publish() {
   } catch (reason) { error.value = apiError(reason, true) }
   finally { busy.value = false }
 }
+const toast = useToast()
+watch(status, value => { if (value) toast.success(value) })
 </script>
 <template>
   <section class="page publish-page">
@@ -240,12 +243,6 @@ async function publish() {
           role="alert"
         >
           {{ error }}
-        </p><p
-          v-if="status"
-          class="success"
-          role="status"
-        >
-          {{ status }}
         </p><div class="action-row form-desktop-actions">
           <button
             v-if="!editing"

@@ -10,17 +10,30 @@ export interface ToastItem {
 
 const items = ref<ToastItem[]>([])
 let nextId = 1
+const origins = new Map<number, HTMLElement>()
 
 export function useToast() {
   function dismiss(id: number) {
+    const focused = document.querySelector(`[data-toast-id="${id}"]`)?.contains(document.activeElement)
+    const origin = origins.get(id)
     items.value = items.value.filter(item => item.id !== id)
+    origins.delete(id)
+    if (focused) (origin?.isConnected ? origin : document.getElementById('main-content'))?.focus()
   }
 
   function show(message: string, tone: ToastTone = 'info', durationMs = 3200) {
     const id = nextId++
-    items.value = [...items.value.slice(-2), { id, message, tone }]
+    if (document.activeElement instanceof HTMLElement) origins.set(id, document.activeElement)
+    for (const item of items.value.filter(item => item.message === message)) origins.delete(item.id)
+    items.value = [...items.value.filter(item => item.message !== message).slice(-2), { id, message, tone }]
     if (durationMs > 0) {
-      window.setTimeout(() => dismiss(id), durationMs)
+      const expire = () => {
+        if (!items.value.some(item => item.id === id)) return
+        const region = document.querySelector(`[data-toast-id="${id}"]`)
+        if (region?.contains(document.activeElement)) { window.setTimeout(expire, 1000); return }
+        dismiss(id)
+      }
+      window.setTimeout(expire, durationMs)
     }
     return id
   }

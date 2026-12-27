@@ -5,6 +5,8 @@ import { apiError, useCollection } from '../composables/useCollection'
 import { timeLabel } from '../api/types'
 import FeedbackState from '../components/FeedbackState.vue'
 import ConfirmDialog from '../components/ConfirmDialog.vue'
+import { useBlockStore } from '../stores/blocks'
+const blocks = useBlockStore()
 interface Block { userId: string; blockedAt: string }
 const { items, loading, error, nextCursor, load } = useCollection<Block>(() => '/me/blocks')
 const selected = ref<Block | null>(null), busy = ref(false), actionError = ref(''), status = ref('')
@@ -13,6 +15,7 @@ async function unblock() {
   busy.value = true; actionError.value = ''
   try {
     await apiClient.delete(`/me/blocks/${selected.value.userId}`)
+    blocks.setBlocked(selected.value.userId, false)
     selected.value = null; status.value = '已解除拉黑。旧关注和联系方式授权不会恢复。'
     await load()
   } catch (reason) { actionError.value = apiError(reason) }

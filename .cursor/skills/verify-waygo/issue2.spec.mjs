@@ -33,7 +33,8 @@ test('issue2 saves a real draft and keeps it out of the public hall', async ({ p
   const draft = await saved.json()
   expect(draft).toMatchObject({ draftId: expect.any(String), version: expect.any(String) })
   expect(draft.fields).toMatchObject({ origin: { text: 'Issue2 验收出发点' } })
-  await expect(page.getByRole('status').filter({ hasText: '草稿已保存' })).toContainText('草稿已保存')
+  await expect(page.getByRole('region', { name: '操作提示' }).getByRole('status').filter({ hasText: '草稿已保存' })).toContainText('草稿已保存')
+  await expect(page.locator('p.success')).toHaveCount(0)
   await page.screenshot({ path: info.outputPath('draft-saved.png') })
 
   const draftList = await page.request.get('/api/v1/trip-drafts')

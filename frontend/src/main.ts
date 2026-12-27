@@ -1,8 +1,8 @@
 import { createApp } from 'vue'
 import { createPinia } from 'pinia'
 import { createRouter, createWebHistory } from 'vue-router'
-import Vant from 'vant'
-import 'vant/lib/index.css'
+import { Icon } from 'vant'
+import 'vant/lib/icon/style'
 import './styles/tokens.css'
 import App from './App.vue'
 import { routes } from './router/routes'
@@ -58,5 +58,8 @@ router.afterEach(to => {
   if (to.path === '/trips' && to.query.redirect === undefined) localStorage.removeItem('waygo.redirect')
 })
 
-app.use(pinia).use(router).use(Vant).mount('#app')
+void router.isReady().then(() => {
+  app.use(Icon).mount('#app')
+})
+app.use(pinia).use(router)
 

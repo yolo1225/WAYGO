@@ -1,13 +1,37 @@
 <script setup lang="ts">
-import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
+import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { useRoute } from 'vue-router'
 import { useSessionStore } from './stores/session'
 import { useNotificationStore } from './stores/notifications'
 import { useToast } from './composables/useToast'
+import { profileReturnTarget } from './router/profileReturn'
+import { useConversationStore } from './stores/conversations'
+import { useRealtimeStore } from './stores/realtime'
+import { useIdentityStore } from './stores/identities'
+import { useBlockStore } from './stores/blocks'
 
 const session = useSessionStore()
 const notifications = useNotificationStore()
+const conversations = useConversationStore()
+const realtime = useRealtimeStore()
+const identities = useIdentityStore()
+const blocks = useBlockStore()
+const unsubscribeRealtime = realtime.subscribe(frame => {
+  if (frame.type === 'session.ready' || frame.type === 'session.refresh' || frame.type === 'conversation.changed' || frame.type === 'message.ack') void conversations.refresh(true)
+  if (['session.ready', 'session.refresh', 'notifications.changed'].includes(frame.type || '')) void notifications.refresh(true)
+  if (['session.ready', 'session.refresh'].includes(frame.type || '') || frame.type === 'conversation.changed' && !frame.conversationId) {
+    identities.clear(); blocks.clear(); void blocks.refresh(true)
+  }
+})
 const toast = useToast()
+const toastRegion = ref<HTMLElement>()
+watch(() => toast.items.value.length, async count => {
+  await nextTick()
+  const region = toastRegion.value
+  if (!region || !('showPopover' in region)) return
+  if (count && !document.querySelector('dialog[open]')) region.showPopover()
+  else if (!count) region.hidePopover()
+}, { flush: 'post' })
 const route = useRoute()
 const keyboardOpen = ref(false)
 const transitionName = ref<'route-tab' | 'route-forward' | 'route-back'>('route-tab')
@@ -21,12 +45,22 @@ const isGuest = computed(() => Boolean(route.meta.guest) || route.path === '/pro
 const isConversation = computed(() => Boolean(route.params.conversationId))
 const isTask = computed(() => !isGuest.value && (/^\/trips\/.+/.test(route.path) || isConversation.value || route.path === '/profile/edit' || route.path.startsWith('/users/') || route.path === '/my-reports' && Boolean(route.query.targetId || route.query.reportId)))
 const section = computed(() => {
-  if (route.path.startsWith('/messages') || route.path === '/notifications') return 'messages'
+  if (route.path === '/notifications') return 'notifications'
+  if (route.path.startsWith('/messages')) return 'messages'
   if (['/my-trips', '/my-applications', '/trips/new'].includes(route.path) || route.path.endsWith('/edit') && route.path.startsWith('/trips/')) return 'trips'
   if (route.path.startsWith('/trips')) return 'discover'
+  if (route.path.startsWith('/users/')) {
+    const returnTo = profileReturnTarget(route.query.returnTo).to
+    if (returnTo.startsWith('/messages')) return 'messages'
+    if (returnTo.startsWith('/my-trips')) return 'trips'
+    if (returnTo.startsWith('/profile')) return 'profile'
+    if (returnTo.startsWith('/trips')) return 'discover'
+    return ''
+  }
   return 'profile'
 })
 const backTarget = computed(() => {
+  if (route.path.startsWith('/users/')) return profileReturnTarget(route.query.returnTo).to
   if (isConversation.value) return '/messages'
   if (route.path === '/trips/new' || route.path.endsWith('/edit') && route.path.startsWith('/trips/')) return '/my-trips'
   if (route.path.startsWith('/trips/')) {
@@ -37,7 +71,7 @@ const backTarget = computed(() => {
 })
 function updateKeyboard() { keyboardOpen.value = Boolean(window.visualViewport && window.innerHeight - window.visualViewport.height > 150) }
 watch(() => route.fullPath, (toPath, fromPath) => {
-  if (session.account?.profileComplete) void notifications.refresh()
+  if (session.account?.profileComplete) { void notifications.refresh(); void conversations.refresh() }
   if (!fromPath) return
   const taskPattern = /^\/(trips\/.+|messages\/.+|profile\/edit|users\/)/
   const toTask = taskPattern.test(toPath)
@@ -46,9 +80,13 @@ watch(() => route.fullPath, (toPath, fromPath) => {
   else if (!toTask && fromTask) transitionName.value = 'route-back'
   else transitionName.value = 'route-tab'
 })
-watch(() => session.account?.userId, userId => { notifications.clear(); if (userId) void notifications.refresh() }, { immediate: true })
+watch(() => [session.account?.userId, session.account?.profileComplete], ([userId, complete]) => { notifications.clear(); if (userId && complete) { void notifications.refresh(); void conversations.refresh() } }, { immediate: true, flush: 'sync' })
+watch(() => [session.account?.userId, session.account?.profileComplete], () => {
+  if (session.account?.profileComplete) realtime.start(session.account.userId)
+  else realtime.stop()
+}, { immediate: true, flush: 'sync' })
 onMounted(() => window.visualViewport?.addEventListener('resize', updateKeyboard))
-onBeforeUnmount(() => window.visualViewport?.removeEventListener('resize', updateKeyboard))
+onBeforeUnmount(() => { window.visualViewport?.removeEventListener('resize', updateKeyboard); unsubscribeRealtime(); realtime.stop() })
 </script>
 
 <template>
@@ -66,6 +104,7 @@ onBeforeUnmount(() => window.visualViewport?.removeEventListener('resize', updat
           v-if="isTask"
           class="icon-button mobile-task-back"
           :to="backTarget"
+          :replace="route.path.startsWith('/users/')"
           aria-label="返回上一页"
         >
           <van-icon
@@ -98,17 +137,19 @@ onBeforeUnmount(() => window.visualViewport?.removeEventListener('resize', updat
             :aria-current="section === item.section ? 'page' : undefined"
           >
             {{ item.label }}<span
-              v-if="item.section === 'messages' && notifications.unreadCount"
+              v-if="item.section === 'messages' && conversations.unreadCount"
               class="nav-dot"
-              aria-label="有未读通知"
+              :aria-label="`${conversations.unreadCount} 条未读消息`"
             />
           </RouterLink>
         </nav>
         <RouterLink
           v-if="!isGuest"
           class="icon-button notification-link"
+          :class="{ selected: section === 'notifications' }"
           to="/notifications"
           aria-label="通知"
+          :aria-current="section === 'notifications' ? 'page' : undefined"
         >
           <van-icon
             name="bell"
@@ -131,6 +172,7 @@ onBeforeUnmount(() => window.visualViewport?.removeEventListener('resize', updat
       <RouterView v-slot="{ Component, route: viewRoute }">
         <Transition
           :name="transitionName"
+          mode="out-in"
         >
           <component
             :is="Component"
@@ -155,14 +197,18 @@ onBeforeUnmount(() => window.visualViewport?.removeEventListener('resize', updat
           :name="item.icon"
           aria-hidden="true"
         /><span
-          v-if="item.section === 'messages' && notifications.unreadCount"
+          v-if="item.section === 'messages' && conversations.unreadCount"
           class="nav-dot"
-          aria-label="有未读通知"
+          :aria-label="`${conversations.unreadCount} 条未读消息`"
         /></span><span>{{ item.label }}</span>
       </RouterLink>
     </nav>
     <div
+      ref="toastRegion"
       class="toast-stack"
+      popover="manual"
+      role="region"
+      aria-label="操作提示"
       aria-live="polite"
       aria-atomic="false"
     >
@@ -170,6 +216,7 @@ onBeforeUnmount(() => window.visualViewport?.removeEventListener('resize', updat
         <div
           v-for="item in toast.items.value"
           :key="item.id"
+          :data-toast-id="item.id"
           class="toast-item"
           :class="`tone-${item.tone}`"
           role="status"

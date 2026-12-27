@@ -1,12 +1,13 @@
 <script setup lang="ts">
 import { onMounted, ref } from 'vue'
-import { useRouter } from 'vue-router'
+import { useRoute, useRouter } from 'vue-router'
 import { useSessionStore } from '../stores/session'
 import { apiError } from '../composables/useCollection'
 import ConfirmDialog from '../components/ConfirmDialog.vue'
 import FeedbackState from '../components/FeedbackState.vue'
 const session = useSessionStore()
 const router = useRouter()
+const route = useRoute()
 const confirm = ref(false), busy = ref(false), error = ref('')
 const profileLoading = ref(!session.profile)
 const profileError = ref('')
@@ -73,12 +74,19 @@ onMounted(loadProfile)
         ><span
           v-else
           class="avatar profile-avatar"
-        >{{ session.profile.nickname?.slice(0, 1) }}</span><div><h2>{{ session.profile.nickname }}</h2><p><span class="badge open">{{ session.profile.emailVerified ? '邮箱已验证' : '邮箱未验证' }}</span> <small>同行资料由你自主填写</small></p></div>
+        >{{ session.profile.nickname?.slice(0, 1) }}</span><div>
+          <h2>{{ session.profile.nickname }}</h2><p>
+            <span
+              class="badge"
+              :class="session.profile.emailVerified ? 'open' : 'paused'"
+            >{{ session.profile.emailVerified ? '邮箱已验证' : '邮箱未验证' }}</span> <small>同行资料由你自主填写</small>
+          </p>
+        </div>
       </div><div class="profile-grid">
         <div class="profile-block">
           <h2>公开资料</h2><dl><div><dt>学校</dt><dd>{{ session.profile.school || '未填写' }}{{ session.profile.school ? ' · 未核验' : '' }}</dd></div><div><dt>学院</dt><dd>{{ session.profile.college || '未填写' }}{{ session.profile.college ? ' · 未核验' : '' }}</dd></div><div><dt>性别</dt><dd>{{ genders[session.profile.gender || ''] || '未公开' }}</dd></div></dl><RouterLink
             class="text-button"
-            :to="`/users/${session.profile.userId}/profile`"
+            :to="{ path: `/users/${session.profile.userId}/profile`, query: { returnTo: route.fullPath } }"
           >
             查看公开资料 →
           </RouterLink>
@@ -159,6 +167,7 @@ onMounted(loadProfile)
     <ConfirmDialog
       :open="confirm"
       title="退出登录"
+      tone="danger"
       :busy="busy"
       confirm-label="退出登录"
       @close="confirm = false"
@@ -178,9 +187,9 @@ onMounted(loadProfile)
 <style scoped>
 .profile-links {
   display: grid;
-  grid-template-columns: repeat(3, minmax(0, 1fr));
+  grid-template-columns: repeat(auto-fill, minmax(220px, 1fr));
   gap: 8px;
-  margin-block-start: 16px;
+  margin-block-start: 14px;
 }
 
 .profile-shortcut {

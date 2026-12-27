@@ -16,7 +16,7 @@ async function requestOwner(actor, tripId) {
 
 async function resolveRequest(actor, decision) {
   const buttonName = decision === 'accept' ? '同意' : '拒绝'
-  await actor.page.locator('article.applicant').filter({ hasText: /请求 #/ })
+  await actor.page.locator('article.applicant').filter({ hasText: /交换联系方式/ })
     .getByRole('button', { name: buttonName, exact: true }).click()
   await actor.page.getByRole('dialog').getByRole('button', { name: '确认', exact: true }).click()
   await expect(actor.page.getByRole('status').filter({ hasText: '操作已由服务端确认' })).toContainText('操作已由服务端确认')
@@ -42,15 +42,15 @@ test('#12 consent, refusal, one-way card, withdrawal and unauthorized reads', as
 
   await requestOwner(sender, trip.id)
   await openContacts(owner, trip.id)
-  await expect(owner.page.locator('article.applicant').filter({ hasText: /请求 #/ })).toContainText('待同意')
+  await expect(owner.page.locator('article.applicant').filter({ hasText: /交换联系方式/ })).toContainText('待同意')
   await resolveRequest(owner, 'accept')
   await openContacts(sender, trip.id)
-  await expect(sender.page.locator('article.applicant').filter({ hasText: /请求 #/ })).toContainText('已同意')
+  await expect(sender.page.locator('article.applicant').filter({ hasText: /交换联系方式/ })).toContainText('已同意')
   const firstSecret = `issue12-${crypto.randomUUID()}`
   await share(sender, firstSecret)
 
   await openContacts(owner, trip.id)
-  const cardRow = owner.page.locator('article.applicant').filter({ hasText: /请求 #/ })
+  const cardRow = owner.page.locator('article.applicant').filter({ hasText: /交换联系方式/ })
   await cardRow.getByRole('button', { name: '查看对方卡片', exact: true }).click()
   await expect(owner.page.getByText(firstSecret, { exact: true })).toBeVisible()
   const contactRequestId = (await read(owner, `/me/contact-requests?tripId=${trip.id}`)).items[0].requestId
@@ -70,7 +70,7 @@ test('#12 consent, refusal, one-way card, withdrawal and unauthorized reads', as
   await openContacts(owner, trip.id)
   await resolveRequest(owner, 'reject')
   await openContacts(second, trip.id)
-  await expect(second.page.locator('article.applicant').filter({ hasText: /请求 #/ })).toContainText('已拒绝')
+  await expect(second.page.locator('article.applicant').filter({ hasText: /交换联系方式/ })).toContainText('已拒绝')
 
 })
 
