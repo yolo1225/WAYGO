@@ -1214,3 +1214,11 @@ POST `/admin/trips/{id}/cancel` 必须 confirmed=true 且有效理由。已取�
 ### 共享文件内部 Service（ST-07）
 
 新增后端 StoredFileService.upload(business, InputStream, contentType)、download(key)、delete(key)，支持 JPEG/PNG/PDF 及 20 MiB 限制；返回 StoredFile(key, contentType, size) 或 DownloadedFile(contentType, bytes)。这是内部 Service，不新增 HTTP 路由、公共文件 URL 或聊天传输功能。HTTP 接入业务须先鉴权，头像原接口及 2 MiB 限制不变。详见 [通用文件存储接口](WAYGO_通用文件存储接口.md)。
+
+### Issue #18 地点选择兼容说明
+
+现有地点、草稿和行程 API 保持兼容，运行时配置另见下方修订。原 placeId 仅表示本地目录。高德点选名称在许可开关开启后按现有 text 方式提交，外部编号、地区、地址和坐标不提交。/places 仍查询本地目录，不代理高德。详情不返回猜测坐标。
+
+### Issue #18 配置修订
+
+高德配置改为运行时 GET /client-config，通过服务器根 .env 的 WAYGO_AMAP_* 配置后端，替代前端构建变量。接口沿用登录要求和 Cache-Control: no-store，仅返回 amap.enabled、amap.webKey、amap.securityCode。禁用时凭据为空，不返回其他环境变量。配置变化后重建后端容器并刷新页面即可，无需重建前端。

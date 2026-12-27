@@ -31,6 +31,11 @@ server:
   forward-headers-strategy: framework
 
 waygo:
+  amap:
+    enabled: ${WAYGO_AMAP_ENABLED:false}
+    form-use-allowed: ${WAYGO_AMAP_FORM_USE_ALLOWED:false}
+    web-key: ${WAYGO_AMAP_WEB_KEY:}
+    security-code: ${WAYGO_AMAP_SECURITY_CODE:}
   public-url: ${WAYGO_PUBLIC_URL:http://localhost:5173}
   cookie-secure: ${WAYGO_COOKIE_SECURE:true}
   token-encryption-key: ${WAYGO_TOKEN_ENCRYPTION_KEY:}

@@ -80,15 +80,24 @@ function senderName(userId: string) {
 const chatBody = ref<HTMLElement | null>(null)
 const cursor = ref<string | null>(null)
 let generation = 0, pendingId = '', pendingText = '', pendingRequest = '', timer: ReturnType<typeof setTimeout> | undefined
+let messageTasks: Promise<void> = Promise.resolve()
+function queueMessages(task: () => Promise<void>) {
+  const activeId = id.value, request = generation
+  const queued = messageTasks.then(async () => {
+    if (request === generation && activeId === id.value && active.value) await task()
+  })
+  messageTasks = queued.catch(() => {})
+  return queued
+}
 async function scrollToBottom() {
   await nextTick()
   if (chatBody.value) chatBody.value.scrollTop = chatBody.value.scrollHeight
 }
-async function loadMessages(more = false) {
+function loadMessages(more = false) { return queueMessages(() => fetchMessages(more)) }
+async function fetchMessages(more = false) {
   if (!id.value) return
-  const activeId = id.value, request = ++generation
+  const activeId = id.value, request = generation
   messageLoading.value = true; messageError.value = ''
-  if (!more) messages.value = []
   try {
     const response = await apiClient.get<{ items: Message[]; nextCursor: string | null }>(`/conversations/${encodeURIComponent(activeId)}/messages`, { params: more ? { cursor: cursor.value, beforeSeq: messages.value[0]?.seq } : undefined })
     if (request !== generation || id.value !== activeId) return
@@ -100,14 +109,19 @@ async function loadMessages(more = false) {
   } catch (reason) { if (request === generation) { messages.value = []; messageError.value = apiError(reason, true) } }
   finally { if (request === generation) messageLoading.value = false }
 }
-async function syncMessages(clear = false) {
-  if (clear) messages.value = []
+function syncMessages(clear = false) {
+  if (clear) { generation++; messages.value = []; cursor.value = null; messageLoading.value = false }
+  return queueMessages(() => fetchUpdates(clear))
+}
+async function fetchUpdates(clear: boolean) {
+  const activeId = id.value, request = generation
   await conversationStore.refresh(clear)
+  if (request !== generation || id.value !== activeId) return
   if (!id.value) return
   if (!current.value) { messages.value = []; cursor.value = null; messageError.value = '此会话不存在或你已无权访问。'; return }
   const afterSeq = messages.value.at(-1)?.seq
-  if (!afterSeq) { await loadMessages(); return }
-  const activeId = id.value, request = ++generation
+  if (!afterSeq) { await fetchMessages(); return }
+  messageError.value = ''
   let next: string | null = null
   try {
     do {
@@ -132,7 +146,7 @@ const unsubscribeRealtime = realtime.subscribe(data => {
   if (data.type === 'message.ack' && data.clientMessageId === pendingId && data.conversationId === id.value) {
     clearTimeout(timer); sending.value = false
     if (text.value.trim() === pendingText) text.value = ''
-    pendingId = ''; void loadMessages(); void load()
+    pendingId = ''; void syncMessages()
   }
   if (data.type === 'error' && data.requestId === pendingRequest) { clearTimeout(timer); sending.value = false; actionError.value = data.message || '消息发送失败，请重试。' }
   if (data.type === 'conversation.changed' && (!data.conversationId || data.conversationId === id.value)) { if (!data.conversationId) relationshipRevision.value++; void syncMessages(!data.conversationId) }
@@ -146,7 +160,7 @@ function send() {
   if (!realtime.send({ type: 'message.send', requestId: pendingRequest, conversationId: id.value, clientMessageId: pendingId, text: body })) { sending.value = false; actionError.value = '连接已中断，内容已保留。'; return }
   timer = setTimeout(() => { sending.value = false; actionError.value = '尚未收到服务端确认。内容已保留，重试会复用同一消息编号。' }, 12000)
 }
-watch(id, () => { generation++; messages.value = []; cursor.value = null; text.value = ''; pendingId = ''; pendingText = ''; sending.value = false; clearTimeout(timer); void loadMessages() }, { immediate: true })
+watch(id, () => { generation++; messageLoading.value = false; messageError.value = ''; messages.value = []; cursor.value = null; text.value = ''; pendingId = ''; pendingText = ''; sending.value = false; clearTimeout(timer); void loadMessages() }, { immediate: true })
 if (realtime.ready) void syncMessages()
 onActivated(() => { active.value = true; void conversationStore.refresh() })
 onDeactivated(() => { active.value = false; generation++; relationshipGeneration++; messages.value = []; clearTimeout(timer); sending.value = false })

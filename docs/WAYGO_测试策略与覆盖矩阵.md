@@ -743,3 +743,21 @@ ST-01–ST-06 工程结果：最终 `./check.ps1 backend` 通过，测试源码�
 - 覆盖：StoredFileServiceTest；关联 LocalFileStorageTest、OssFileStorageTest、AvatarStorageTest、AvatarMigrationTest、issue1 与 issue5 头像回归。业务测试未执行；工程日志 `target/waygo-verification/oss-storage/shared-engineering.log`。详见 [通用文件存储接口](WAYGO_通用文件存储接口.md)。
 
 ST-07 最终工程门禁 `./check.ps1 backend` 通过，最终日志为 `target/waygo-verification/oss-storage/shared-final-engineering.log`；新增业务测试已编译未执行，差异与合成 Compose 配置静态检查通过。
+
+### 2026-12-27 消息实时刷新修复（I5-05、I5-06）
+
+依据接口 §9 的 ACK、conversation.changed 和 afterSeq 补拉约定，消息历史、实时增量和加载更早消息统一串行执行，避免初始请求被并发补拉作废后遗留加载状态；发送 ACK 改为增量补拉，保留已有消息。切换会话、停用页面和关系失效继续拒收旧响应并清空不可见内容。
+
+新增 `#9 realtime hints during initial history loading settle without reloading`：延迟已取得的真实初始历史响应，在此期间经另一账号页面发送，释放响应后断言无需刷新即可出现消息、结束加载，连续发送去重并清零未读。沿用原 #9 在线、丢 ACK 重试、断线补拉、分页和 #10 群聊回归。新增及关联业务测试本轮未执行，由用户运行 `& ./.cursor/skills/verify-waygo/run.ps1 issue5`。
+
+### Issue #18 地点联想与按需地图确认（实施中）
+
+依据 Issue #18 spec。I18-01 为空框、中文组词、迟到结果与手输兜底，I18-02 为高德同名候选、来源及地址、点选与手改，I18-03 为按需单点地图、重试、关闭、焦点恢复与重新选择，I18-04 为默认关闭、未授权不请求、外部标识和坐标不持久化。主要边界为既有浏览器验收与单一高德适配层，虚构 SDK 响应，真实业务 API 不模拟。关联 #2 草稿/发布/大厅/编辑及旧详情。业务和浏览器验收未执行，命令 `& ./.cursor/skills/verify-waygo/run.ps1 issue18`；真实 Key 与许可由用户配置后另行联调。
+
+Issue #18 工程记录：`./check.ps1 frontend` 已通过 ESLint、TypeScript 与 Vite 构建，日志 `target/issue18-engineering.log`。`node --check .../issue18.spec.mjs`、PowerShell runner 语法解析通过，Playwright `--list` 发现 6 个用例。I18-01–04 业务断言、关联 issue2、真实高德及设备/截图验收均未执行，没有相应通过证据。待用户按功能说明执行，不能关闭 Issue #18。
+
+### I18-05 运行时配置（服务器仅部署产物）
+
+依据服务器实际部署形态，配置统一取根 .env，经 Docker Compose 映射到后端。GET /client-config 要求登录、no-store，仅投影高德浏览器参数，关闭、未授权或缺少凭据时返回禁用及空凭据。前端不再依赖 VITE_AMAP_*。新增 RuntimeConfigServiceTest 覆盖开关、许可、缺失字段与输出，issue18 增加真实配置接口登录和白名单契约。业务测试未运行。关联为部署脚本、dev.ps1 导入、浏览器联想开关。服务器尚未发布本轮更改。
+
+I18-05 工程复验：`./check.ps1` 已通过前端 lint/类型/构建、后端格式/主测试源码编译/ArchitectureTest/JavaConventionTest。日志 `target/issue18-runtime-engineering.log`。Compose 叠加文件经 `docker compose ... config --quiet` 静态校验，PowerShell 语法通过，Playwright --list 发现 7 个用例。新增 RuntimeConfigServiceTest、浏览器契约与真实高德仍未执行。本轮未连接或变更服务器。

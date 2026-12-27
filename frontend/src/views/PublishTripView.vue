@@ -159,6 +159,7 @@ watch(status, value => { if (value) toast.success(value) })
               v-model:place-id="placeIds.origin"
               label="出发地"
               field="origin"
+              map-preview
               :disabled="locked || busy"
             />
             <PlacePicker
@@ -166,6 +167,7 @@ watch(status, value => { if (value) toast.success(value) })
               v-model:place-id="placeIds.destination"
               label="目的地"
               field="destination"
+              map-preview
               :disabled="locked || busy"
             />
             <label class="field-wide">时间安排<select v-model="form.timeMode"><option value="EXACT">准时出发</option><option value="WINDOW">时间窗口</option><option value="ARRIVE_BY">需在指定时间前到达</option></select></label><label>最早出发<input

@@ -87,6 +87,11 @@ try {
     )
 
     $remoteScriptPath = Join-Path $releaseDir "deploy-remote.sh"
+    Invoke-Checked "scp" @(
+        "-i", $SshKey,
+        (Join-Path $projectRoot "deploy\compose.amap.yaml"),
+        "${remote}:${RemoteDir}/compose.amap.generated.yaml"
+    )
     $remoteScript = @'
 #!/usr/bin/env bash
 set -euo pipefail
@@ -96,6 +101,7 @@ test -f "$remote_dir/.env"
 test -f "$remote_dir/compose.yaml"
 cd "$remote_dir"
 compose_args=(--env-file .env -f compose.yaml)
+compose_args+=(-f compose.amap.generated.yaml)
 if [ -f compose.oss.yaml ]; then
   compose_args+=(-f compose.oss.yaml)
 fi

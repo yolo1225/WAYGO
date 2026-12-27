@@ -174,6 +174,39 @@ test('#8 trip consultation, independent allowance, mutual following and unfollow
   expect((await history(owner, id)).filter(message => message.text === '最后一条私信')).toHaveLength(1)
 })
 
+test('#9 realtime hints during initial history loading settle without reloading', async ({ actors }) => {
+  const owner = await actors.create('慢历史接收者')
+  const a = await actors.create('慢历史发送者')
+  const id = await consult(a, await publish(owner, await actors.time()))
+  let release, requested
+  const gate = new Promise(resolve => { release = resolve })
+  const started = new Promise(resolve => { requested = resolve })
+  let held = false
+  await owner.page.route(`**/api/v1/conversations/${id}/messages*`, async route => {
+    if (!held && route.request().method() === 'GET') {
+      held = true
+      // Capture the old snapshot before the new message is committed.
+      const response = await route.fetch()
+      requested()
+      await gate
+      await route.fulfill({ response })
+    } else await route.continue()
+  })
+  try {
+    await open(owner, id)
+    await started
+    await expect(owner.page.locator('.chat-body')).toContainText('正在载入')
+    await send(a, '加载期间到达')
+    await expect.poll(() => owner.frames.some(frame => frame.type === 'conversation.changed' && frame.conversationId === id)).toBe(true)
+  } finally { release() }
+  await expect(bubbles(owner).filter({ hasText: '加载期间到达' })).toHaveCount(1)
+  await expect(owner.page.locator('.chat-body')).not.toContainText('正在载入')
+  await send(a, '继续实时发送')
+  await expect(bubbles(owner).filter({ hasText: '继续实时发送' })).toHaveCount(1)
+  await expect(bubbles(owner).filter({ hasText: '加载期间到达' })).toHaveCount(1)
+  await expect.poll(async () => (await summary(owner, id)).unreadCount).toBe(0)
+})
+
 test('#9 online conversation, offline history, unread reset and older messages', async ({ actors }) => {
   const owner = await actors.create('Issue5 在线发布者')
   const a = await actors.create('Issue5 在线咨询者')

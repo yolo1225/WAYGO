@@ -1,0 +1,8 @@
+# Managed runtime configuration mapping. All values come from the deployment root .env.
+services:
+  backend:
+    environment:
+      WAYGO_AMAP_ENABLED: ${WAYGO_AMAP_ENABLED:-false}
+      WAYGO_AMAP_FORM_USE_ALLOWED: ${WAYGO_AMAP_FORM_USE_ALLOWED:-false}
+      WAYGO_AMAP_WEB_KEY: ${WAYGO_AMAP_WEB_KEY:-}
+      WAYGO_AMAP_SECURITY_CODE: ${WAYGO_AMAP_SECURITY_CODE:-}

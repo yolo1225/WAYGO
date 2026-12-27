@@ -38,6 +38,12 @@ if ($Action -eq 'stop') {
 }
 
 Initialize-LocalSettings
+$amapSettings = Get-Content -Raw .env | ConvertFrom-StringData
+foreach ($amapName in @('WAYGO_AMAP_ENABLED','WAYGO_AMAP_FORM_USE_ALLOWED','WAYGO_AMAP_WEB_KEY','WAYGO_AMAP_SECURITY_CODE')) {
+    if ($amapSettings.ContainsKey($amapName)) {
+        [Environment]::SetEnvironmentVariable($amapName, $amapSettings[$amapName])
+    }
+}
 if ($Action -eq 'start-issue1') {
     $env:WAYGO_DB_PORT = '3307'
     docker compose -p waygo-issue1 up -d --wait mysql
