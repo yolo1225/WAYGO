@@ -28,14 +28,21 @@
 }
 
 .app-shell.conversation-page {
+  display:flex;
+  flex-direction:column;
   height:100dvh;
   min-height:0;
   overflow:hidden
 }
 
+.app-shell.conversation-page > .waybar {
+  flex:0 0 auto
+}
+
 .app-shell.conversation-page main {
-  height:calc(100% - 64px);
-  min-height:0
+  flex:1;
+  min-height:0;
+  overflow-y:auto
 }
 
 .waybar {

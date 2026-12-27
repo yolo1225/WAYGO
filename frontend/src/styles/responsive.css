@@ -331,7 +331,7 @@
   }
   .message-frame {
     display:block;
-    height:calc(100% - 20px);
+    height:auto;
     min-height:0;
     border:0;
     border-radius:0;
@@ -342,6 +342,11 @@
   }
   .message-frame.has-conversation .chat {
     display:flex
+  }
+  .message-frame.has-conversation {
+    /* Definite height: the messages page itself grows with contact details. */
+    height:calc(100dvh - 100px);
+    min-height:360px
   }
   .message-frame:not(.has-conversation) .chat {
     display:none
@@ -630,6 +635,12 @@
     transition:none!important
   }
   button:active:not(:disabled),.chip:active {
+    transform:none
+  }
+  .toast-enter-active,.toast-leave-active {
+    transition:opacity .15s ease!important
+  }
+  .toast-enter-from,.toast-leave-to {
     transform:none
   }
 }
