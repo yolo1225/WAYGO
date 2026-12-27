@@ -36,10 +36,9 @@
     gap:7px;
     font-size:14px
   }
-  .wordmark>b {
-    width:26px;
-    height:26px;
-    font-size:17px
+  .wordmark .waygo-mark {
+    width:28px;
+    height:28px
   }
   .waybar-inner>.main-links {
     display:none

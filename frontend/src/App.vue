@@ -10,6 +10,7 @@ import { useRealtimeStore } from './stores/realtime'
 import { useIdentityStore } from './stores/identities'
 import { clearCollections, invalidateCollection } from './composables/collectionCache'
 import { useBlockStore } from './stores/blocks'
+import WaygoMark from './components/WaygoMark.vue'
 
 const session = useSessionStore()
 const notifications = useNotificationStore()
@@ -137,7 +138,7 @@ onBeforeUnmount(() => { window.visualViewport?.removeEventListener('resize', upd
           :to="session.account ? '/trips' : '/login'"
           aria-label="WAYGO 首页"
         >
-          <b aria-hidden="true"><van-icon name="arrow-up" /></b><span>WAYGO</span>
+          <WaygoMark /><span>WAYGO</span>
         </RouterLink>
         <span
           v-if="isTask"

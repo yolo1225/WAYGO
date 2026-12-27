@@ -61,7 +61,7 @@
   flex:0 0 auto;
   min-height:44px;
   align-items:center;
-  gap:9px;
+  gap:8px;
   color:white;
   font-size:15px;
   font-weight:750;
@@ -72,17 +72,6 @@
 .wordmark:hover {
   color:white;
   text-decoration:none
-}
-
-.wordmark>b,.arrow-mark {
-  display:inline-grid;
-  place-items:center;
-  width:28px;
-  height:28px;
-  border-radius:8px;
-  color:var(--waygo-ink);
-  background:var(--waygo-highlight);
-  font-size:18px
 }
 
 .brand-caption {

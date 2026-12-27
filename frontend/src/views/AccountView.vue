@@ -5,6 +5,7 @@ import { apiClient } from '../api/client'
 import { useSessionStore } from '../stores/session'
 import AvatarUpload from '../components/AvatarUpload.vue'
 import FeedbackState from '../components/FeedbackState.vue'
+import WaygoMark from '../components/WaygoMark.vue'
 
 const route = useRoute()
 const router = useRouter()
@@ -123,10 +124,7 @@ watch(() => route.path, () => {
         class="auth-side"
       >
         <div class="brand-light">
-          <b
-            class="arrow-mark"
-            aria-hidden="true"
-          >↗</b><div><strong>WAYGO</strong><small>维途 · 找到同路的人</small></div>
+          <WaygoMark /><div><strong>WAYGO</strong><small>维途 · 找到同路的人</small></div>
         </div><div class="auth-copy">
           <p class="eyebrow">
             FIND YOUR WAY

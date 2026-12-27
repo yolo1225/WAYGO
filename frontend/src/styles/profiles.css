@@ -97,6 +97,12 @@
   display:block
 }
 
+.brand-light .waygo-mark {
+  width:48px;
+  height:48px;
+  border-radius:12px
+}
+
 .brand-light strong {
   font-size:16px;
   letter-spacing:.1em
