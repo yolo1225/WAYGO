@@ -36,6 +36,19 @@ waygo:
   token-encryption-key: ${WAYGO_TOKEN_ENCRYPTION_KEY:}
   contact-encryption-key: ${WAYGO_CONTACT_ENCRYPTION_KEY:}
   contact-key-version: ${WAYGO_CONTACT_KEY_VERSION:v1}
+  avatar-upload-enabled: ${WAYGO_AVATAR_UPLOAD_ENABLED:true}
+  storage:
+    provider: ${WAYGO_STORAGE_PROVIDER:local}
+    directory: ${WAYGO_STORAGE_DIRECTORY:.data/files}
+    files-prefix: ${WAYGO_FILES_PREFIX:files/}
+    oss:
+      endpoint: ${WAYGO_OSS_ENDPOINT:}
+      region: ${WAYGO_OSS_REGION:}
+      bucket: ${WAYGO_OSS_BUCKET:}
+      prefix: ${WAYGO_OSS_PREFIX:avatars/}
+      connection-timeout-millis: ${WAYGO_OSS_CONNECTION_TIMEOUT_MILLIS:5000}
+      socket-timeout-millis: ${WAYGO_OSS_SOCKET_TIMEOUT_MILLIS:10000}
+      max-retries: ${WAYGO_OSS_MAX_RETRIES:2}
   avatar-directory: ${WAYGO_AVATAR_DIRECTORY:.data/avatars}
   reset-request-limit: ${WAYGO_RESET_REQUEST_LIMIT:5}
   trip:

@@ -45,6 +45,8 @@ if ($Action -eq 'start-issue1') {
 }
 
 if ($Action -eq 'backend-issue1') {
+    $env:WAYGO_STORAGE_PROVIDER = 'local'
+    $env:WAYGO_AVATAR_UPLOAD_ENABLED = 'true'
     & $PSCommandPath start-issue1
     if ($LASTEXITCODE) { exit $LASTEXITCODE }
     $localSettings = Get-Content -Raw .env | ConvertFrom-StringData

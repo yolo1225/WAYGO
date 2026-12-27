@@ -947,3 +947,8 @@ V10 Java 迁移 `PlaceNormalizationMigration` 将 place.search_name 扩为 VARCH
 
 
 V10 以 Spring Boot 注册的 JavaMigration Bean 执行，独立部署迁移时也须注册该 Java 迁移，不能只扫描 SQL 目录。旧名称采用冻结的 Java Unicode 空白及 Locale.ROOT 规则，与写入一致（例如 İ 小写会扩展为 i + 组合点，不能用数据库 LOWER 代替）。先在内存预检空值/长度/碰撞，再通过临时 search_name_v10 列分阶段回填并原子替换唯一索引，避免旧键暂态冲突。MySQL DDL 非事务；若 DDL/连接中断需根据 Flyway 失败状态与临时列进行人工修复后再运行，不宣称失败能自动回滚整个迁移。迁移尚未执行，MigrationIT 已补空库/升级版本、长度及 Unicode 回填断言，PlaceNormalizationMigrationTest 已补映射/碰撞前不写入断言，均待验。
+
+
+### 头像 OSS 存储补充
+
+user_profile.avatar_key 继续保存随机 PNG 文件键（VARCHAR(255)），不保存 URL、Bucket 或凭据，无需数据库迁移。存储适配层使用配置的 OSS 前缀拼接对象键，旧头像沿用文件名迁移。迁移与恢复只读数据库引用，更新头像仍经身份模块原 Mapper 完成。详见 [OSS 存储迁移与恢复](WAYGO_OSS存储迁移与恢复.md)。

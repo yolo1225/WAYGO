@@ -71,7 +71,7 @@ try {
     Invoke-Checked "ssh" @(
         "-i", $SshKey,
         $remote,
-        "mkdir -p '$RemoteDir/app' '$RemoteDir/frontend' '$RemoteDir/data/avatars' '$RemoteDir/backups' && rm -rf '$RemoteDir/frontend.new' && mkdir -p '$RemoteDir/frontend.new'"
+        "mkdir -p '$RemoteDir/app' '$RemoteDir/frontend' '$RemoteDir/backups' && rm -rf '$RemoteDir/frontend.new' && mkdir -p '$RemoteDir/frontend.new'"
     )
 
     Invoke-Checked "scp" @(
@@ -95,13 +95,17 @@ remote_dir='__REMOTE_DIR__'
 test -f "$remote_dir/.env"
 test -f "$remote_dir/compose.yaml"
 cd "$remote_dir"
-docker compose --env-file .env -f compose.yaml config >/dev/null
-docker compose --env-file .env -f compose.yaml build backend
+compose_args=(--env-file .env -f compose.yaml)
+if [ -f compose.oss.yaml ]; then
+  compose_args+=(-f compose.oss.yaml)
+fi
+docker compose "${compose_args[@]}" config >/dev/null
+docker compose "${compose_args[@]}" build backend
 rm -rf "$remote_dir/frontend"
 mv "$remote_dir/frontend.new" "$remote_dir/frontend"
-docker compose --env-file .env -f compose.yaml up -d backend
-docker compose -f compose.yaml ps
-docker compose -f compose.yaml logs --tail=80 backend
+docker compose "${compose_args[@]}" up -d backend
+docker compose "${compose_args[@]}" ps
+docker compose "${compose_args[@]}" logs --tail=80 backend
 nginx -t
 systemctl reload nginx
 health_response=''
@@ -116,8 +120,8 @@ while [ "$attempt" -lt 30 ]; do
   sleep 2
 done
 echo "Backend health check did not become ready." >&2
-docker compose -f compose.yaml ps >&2
-docker compose -f compose.yaml logs --tail=150 backend >&2
+docker compose "${compose_args[@]}" ps >&2
+docker compose "${compose_args[@]}" logs --tail=150 backend >&2
 exit 1
 '@
     $remoteScript.Replace("__REMOTE_DIR__", $RemoteDir) | Set-Content -LiteralPath $remoteScriptPath -Encoding ascii

@@ -59,6 +59,8 @@ public abstract class Issue5IntegrationSupport {
               .profiles("integration", "issue5-test")
               .run(
                   "--server.port=0",
+                  "--waygo.storage.provider=local",
+                  "--waygo.avatar-upload-enabled=true",
                   "--server.address=127.0.0.1",
                   "--spring.datasource.url="
                       + database.getJdbcUrl()

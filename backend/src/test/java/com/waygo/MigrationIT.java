@@ -43,6 +43,8 @@ class MigrationIT {
               .profiles("integration")
               .run(
                   "--server.port=0",
+                  "--waygo.storage.provider=local",
+                  "--waygo.avatar-upload-enabled=true",
                   "--spring.datasource.url=" + db.getJdbcUrl(),
                   "--spring.datasource.username=" + db.getUsername(),
                   "--spring.datasource.password=" + db.getPassword())) {

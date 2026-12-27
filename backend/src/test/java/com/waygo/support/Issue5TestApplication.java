@@ -40,6 +40,8 @@ public final class Issue5TestApplication {
                   + "serverTimezone=UTC",
               "--spring.datasource.username=" + database.getUsername(),
               "--spring.datasource.password=" + database.getPassword(),
+              "--waygo.storage.provider=local",
+              "--waygo.avatar-upload-enabled=true",
               "--waygo.cookie-secure=false",
               "--server.servlet.session.cookie.secure=false",
               "--management.health.mail.enabled=false"));

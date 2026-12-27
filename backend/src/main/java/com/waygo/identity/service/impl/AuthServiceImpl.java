@@ -13,6 +13,9 @@ import com.waygo.identity.validation.CredentialLimits;
 import com.waygo.platform.exception.ApiError;
 import com.waygo.platform.exception.ApiStatus;
 import com.waygo.platform.security.SecurityContext;
+import com.waygo.storage.exception.StorageException;
+import com.waygo.storage.exception.StorageException.Kind;
+import com.waygo.storage.service.FileStorageService;
 import jakarta.servlet.http.Cookie;
 import jakarta.servlet.http.HttpServletRequest;
 import jakarta.servlet.http.HttpServletResponse;
@@ -29,6 +32,8 @@ import javax.crypto.Cipher;
 import javax.crypto.Mac;
 import javax.crypto.spec.GCMParameterSpec;
 import javax.crypto.spec.SecretKeySpec;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.security.crypto.bcrypt.BCryptPasswordEncoder;
 import org.springframework.stereotype.Service;
@@ -38,6 +43,7 @@ import org.springframework.transaction.support.TransactionSynchronizationManager
 
 @Service
 public class AuthServiceImpl implements AuthService {
+  private static final Logger LOG = LoggerFactory.getLogger(AuthServiceImpl.class);
   private static final int VERIFY_TOKEN_KIND = 1;
   private static final int RESET_TOKEN_KIND = 2;
   private static final int GENDER_MALE = 1;
@@ -75,7 +81,8 @@ public class AuthServiceImpl implements AuthService {
   private final String publicUrl;
   private final boolean secureCookie;
   private final int resetRequestLimit;
-  private final java.nio.file.Path avatars;
+  private final FileStorageService storage;
+  private final boolean avatarUploadEnabled;
 
   public AuthServiceImpl(
       AuthMapper mapper,
@@ -84,14 +91,16 @@ public class AuthServiceImpl implements AuthService {
       @Value("${waygo.public-url}") String publicUrl,
       @Value("${waygo.cookie-secure:true}") boolean secureCookie,
       @Value("${waygo.reset-request-limit:5}") int resetRequestLimit,
-      @Value("${waygo.avatar-directory:.data/avatars}") String avatarDirectory) {
+      FileStorageService storage,
+      @Value("${waygo.avatar-upload-enabled:true}") boolean avatarUploadEnabled) {
     this.mapper = mapper;
     this.mailSender = mailSender;
     this.encryptionKey = encryptionKey.isBlank() ? null : Base64.getDecoder().decode(encryptionKey);
     this.publicUrl = publicUrl;
     this.secureCookie = secureCookie;
     this.resetRequestLimit = resetRequestLimit;
-    this.avatars = java.nio.file.Path.of(avatarDirectory).toAbsolutePath().normalize();
+    this.storage = storage;
+    this.avatarUploadEnabled = avatarUploadEnabled;
   }
 
   @Override
@@ -289,9 +298,12 @@ public class AuthServiceImpl implements AuthService {
     List<String> keys = mapper.findAvatarKeys(target);
     if (keys.isEmpty()) throw new ApiError(ApiStatus.NOT_FOUND, "NOT_FOUND", "头像不存在");
     try {
-      return java.nio.file.Files.readAllBytes(avatarPath().resolve(keys.getFirst()));
-    } catch (java.io.IOException exception) {
-      throw new ApiError(ApiStatus.NOT_FOUND, "NOT_FOUND", "头像不存在");
+      return storage.read(keys.getFirst());
+    } catch (StorageException exception) {
+      if (exception.kind() == Kind.NOT_FOUND) {
+        throw new ApiError(ApiStatus.NOT_FOUND, "NOT_FOUND", "头像不存在");
+      }
+      throw new ApiError(ApiStatus.SERVICE_UNAVAILABLE, "STORAGE_UNAVAILABLE", "头像暂时无法读取，请稍后重试");
     }
   }
 
@@ -299,54 +311,82 @@ public class AuthServiceImpl implements AuthService {
   public AvatarResponse uploadAvatar(
       HttpServletRequest request, String filename, byte[] bytes, String contentType) {
     long userId = requireSession(request);
+    if (!avatarUploadEnabled) {
+      throw new ApiError(ApiStatus.SERVICE_UNAVAILABLE, "AVATAR_UPLOAD_PAUSED", "头像上传暂时维护中，请稍后重试");
+    }
     if (bytes.length > MAX_AVATAR_BYTES)
       throw new ApiError(ApiStatus.PAYLOAD_TOO_LARGE, "FILE_TOO_LARGE", "头像文件不能超过 2 MiB");
     if (!"image/png".equals(contentType) && !"image/jpeg".equals(contentType))
       throw new ApiError(
           ApiStatus.UNSUPPORTED_MEDIA_TYPE, "UNSUPPORTED_MEDIA_TYPE", "请选择 JPEG 或 PNG 图片");
+    byte[] normalized = normalizeAvatar(bytes);
+    String key = randomToken().replace("-", "_") + ".png";
     try {
-      var imageStream =
-          javax.imageio.ImageIO.createImageInputStream(new java.io.ByteArrayInputStream(bytes));
-      if (imageStream == null)
-        throw new ApiError(ApiStatus.BAD_REQUEST, "VALIDATION_FAILED", "图片无法读取");
+      storage.write(key, normalized);
+    } catch (StorageException exception) {
+      if (exception.kind() == Kind.UNAVAILABLE) {
+        LOG.warn("AVATAR_UPLOAD_UNCERTAIN key={}", key);
+      }
+      throw new ApiError(ApiStatus.SERVICE_UNAVAILABLE, "STORAGE_UNAVAILABLE", "头像暂时无法保存，请稍后重试");
+    }
+    try {
+      if (mapper.updateAvatarKey(key, userId) != 1) {
+        throw new IllegalStateException("Avatar profile update failed");
+      }
+    } catch (RuntimeException exception) {
+      compensateAvatar(key, userId);
+      throw new ApiError(
+          ApiStatus.SERVICE_UNAVAILABLE, "AVATAR_SAVE_UNAVAILABLE", "头像暂时无法保存，请稍后重试");
+    }
+    return new AvatarResponse("/api/v1/users/" + userId + "/avatar");
+  }
+
+  private byte[] normalizeAvatar(byte[] bytes) {
+    try (var imageStream =
+        new javax.imageio.stream.MemoryCacheImageInputStream(
+            new java.io.ByteArrayInputStream(bytes))) {
       var readers = javax.imageio.ImageIO.getImageReaders(imageStream);
       if (!readers.hasNext())
         throw new ApiError(ApiStatus.BAD_REQUEST, "VALIDATION_FAILED", "图片无法读取");
       var reader = readers.next();
-      reader.setInput(imageStream, true, true);
-      if (reader.getWidth(0) > MAX_AVATAR_DIMENSION || reader.getHeight(0) > MAX_AVATAR_DIMENSION) {
+      java.awt.image.BufferedImage input;
+      try {
+        reader.setInput(imageStream, true, true);
+        if (reader.getWidth(0) > MAX_AVATAR_DIMENSION
+            || reader.getHeight(0) > MAX_AVATAR_DIMENSION) {
+          throw new ApiError(ApiStatus.BAD_REQUEST, "VALIDATION_FAILED", "图片尺寸过大");
+        }
+        input = reader.read(0);
+      } finally {
         reader.dispose();
-        imageStream.close();
-        throw new ApiError(ApiStatus.BAD_REQUEST, "VALIDATION_FAILED", "图片尺寸过大");
       }
-      var input = reader.read(0);
-      reader.dispose();
-      imageStream.close();
       if (input == null) throw new ApiError(ApiStatus.BAD_REQUEST, "VALIDATION_FAILED", "图片无法读取");
       var output =
           new java.awt.image.BufferedImage(
               input.getWidth(), input.getHeight(), java.awt.image.BufferedImage.TYPE_INT_ARGB);
       var graphics = output.createGraphics();
-      graphics.drawImage(input, 0, 0, null);
-      graphics.dispose();
-      java.io.ByteArrayOutputStream normalized = new java.io.ByteArrayOutputStream();
+      try {
+        graphics.drawImage(input, 0, 0, null);
+      } finally {
+        graphics.dispose();
+      }
+      var normalized = new java.io.ByteArrayOutputStream();
       if (!javax.imageio.ImageIO.write(output, "PNG", normalized))
         throw new ApiError(ApiStatus.BAD_REQUEST, "VALIDATION_FAILED", "无法处理图片");
-      String key = randomToken().replace("-", "_") + ".png";
-      java.nio.file.Files.createDirectories(avatarPath());
-      java.nio.file.Files.write(
-          avatarPath().resolve(key),
-          normalized.toByteArray(),
-          java.nio.file.StandardOpenOption.CREATE_NEW);
-      mapper.updateAvatarKey(key, userId);
-      return new AvatarResponse("/api/v1/users/" + userId + "/avatar");
+      return normalized.toByteArray();
     } catch (java.io.IOException exception) {
       throw new ApiError(ApiStatus.BAD_REQUEST, "VALIDATION_FAILED", "图片无法读取");
     }
   }
 
-  private java.nio.file.Path avatarPath() {
-    return avatars;
+  private void compensateAvatar(String key, long userId) {
+    try {
+      // A commit can succeed even when its acknowledgement is lost. Never delete a referenced key.
+      if (mapper.findAvatarKeys(userId).contains(key)) return;
+      storage.delete(key);
+    } catch (RuntimeException exception) {
+      LOG.error("AVATAR_CLEANUP_PENDING key={}", key);
+    }
   }
 
   @org.springframework.scheduling.annotation.Scheduled(

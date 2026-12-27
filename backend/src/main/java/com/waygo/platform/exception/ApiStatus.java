@@ -11,5 +11,7 @@ public final class ApiStatus {
   public static final int TOO_MANY_REQUESTS = 429;
   public static final int INTERNAL_SERVER_ERROR = 500;
 
+  public static final int SERVICE_UNAVAILABLE = 503;
+
   private ApiStatus() {}
 }

@@ -204,7 +204,7 @@
 {"avatarUrl":"/api/v1/users/11/avatar"}
 ```
 
-请求体示例为 multipart 文件字段 file=@avatar.png（image/png）。服务端解码重编码。超限 413，类型不支持 415，文件损坏 400。
+请求体示例为 multipart 文件字段 file=@avatar.png（image/png）。服务端解码重编码。超限 413，类型不支持 415，文件损坏 400。生产文件保存至私有 OSS（本地开发为磁盘），数据库仅保存文件键；接口不返回 OSS 地址。存储故障返回 503 / STORAGE_UNAVAILABLE，数据库保存失败返回 503 / AVATAR_SAVE_UNAVAILABLE；维护时 WAYGO_AVATAR_UPLOAD_ENABLED=false，返回 503 / AVATAR_UPLOAD_PAUSED，不影响读取。
 
 ### `GET /users/{userId}/avatar`
 
@@ -214,7 +214,7 @@
 
 响应示例：`200`，Content-Type: image/png，正文为重新编码的 PNG 图像字节。
 
-未设置或不可见返回 NOT_FOUND。
+未设置、对象缺失或不可见返回 404 / NOT_FOUND。先检查会话和双向拉黑再读文件，返回 Cache-Control: no-store；OSS 超时、权限或服务故障返回 503 / STORAGE_UNAVAILABLE，不误报为对象缺失。
 
 ### `PUT /me/follows/{userId}`
 
@@ -1209,3 +1209,8 @@ POST `/admin/trips/{id}/cancel` 必须 confirmed=true 且有效理由。已取�
 `GET /admin/statistics` 响应正文保持既定八字段。`X-Statistics-As-Of` 返回本次查询时刻的 UTC ISO 时间；`X-Report-Fact-Coverage-Start` 返回直接行程举报完整事实覆盖起点，无法确定时为 `unknown`。页面按 Asia/Shanghai 显示并提示起点之前仅有可回填的留存记录，不提供个人下钻。查询日期须在存储支持范围内，不另外限制区间天数。
 
 地点新建/编辑及审计、K 结果原子写入；POST 重放保持 201，PATCH 保持 200。停用项继续保留规范化名称；唯一性只按规范化文本比较，不因数据库默认不区分重音的排序规则额外合并名称。原地点未变更的已发布行程，修改其他字段或继续提交原 placeId 时保留其原库编号及文字快照。
+
+
+### 共享文件内部 Service（ST-07）
+
+新增后端 StoredFileService.upload(business, InputStream, contentType)、download(key)、delete(key)，支持 JPEG/PNG/PDF 及 20 MiB 限制；返回 StoredFile(key, contentType, size) 或 DownloadedFile(contentType, bytes)。这是内部 Service，不新增 HTTP 路由、公共文件 URL 或聊天传输功能。HTTP 接入业务须先鉴权，头像原接口及 2 MiB 限制不变。详见 [通用文件存储接口](WAYGO_通用文件存储接口.md)。

@@ -24,3 +24,6 @@ WAYGO 是面向学生同行出行的移动端优先 Web 应用，帮助用户查
 业务测试源码随项目提交，本地手动执行。`./verify.ps1` 默认是后端工程门禁，`-Mode Unit` 运行非门禁单元测试，`-Mode Integration` 运行数据库集成测试及工程规则，`-Mode Full` 运行完整后端测试。后两者需要 Docker。原生 `mvn verify` 仍执行完整测试。
 
 前四个 Issue 的测试索引、覆盖缺口和维护流程见 [测试策略与覆盖矩阵](docs/WAYGO_测试策略与覆盖矩阵.md)。真实 API、浏览器和视觉验收按 [verify-waygo](.cursor/skills/verify-waygo/SKILL.md) 本地运行。
+
+
+生产头像 OSS 的配置、预检迁移与回滚：[OSS 存储迁移与恢复](docs/WAYGO_OSS存储迁移与恢复.md)。本地默认继续使用磁盘，不需要 OSS 凭据。

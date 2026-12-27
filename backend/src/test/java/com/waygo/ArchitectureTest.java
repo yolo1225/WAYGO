@@ -35,7 +35,8 @@ class ArchitectureTest {
 
   @Test
   void implementationIsPrivateToEachModule() {
-    for (String module : "identity trip relation chat contact operations events".split(" ")) {
+    for (String module :
+        "identity trip relation chat contact operations events storage".split(" ")) {
       String root = "com.waygo." + module;
       noClasses()
           .that()

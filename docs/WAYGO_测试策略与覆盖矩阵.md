@@ -714,3 +714,32 @@ PRD 7.1：拉黑后普通行程详情隐藏，已确认同行的必要安排由�
 - 回归源码：issue5.spec.mjs UX-18 覆盖点击唤起选择器、成功持久化、原头像回滚、格式和大小边界、保留未保存昵称、保存后与刷新后显示；issue1 已有头像 API 类型/权限/持久化回归。design 原有多断点资料页关联视觉检查。
 - 实际执行：`./check.ps1`（前端 lint/类型/构建及后端 Engineering）；`node --check .cursor/skills/verify-waygo/issue5.spec.mjs`。业务/集成/浏览器未执行，上传视觉、真实设备文件选择器和屏幕阅读器仍待用户验收。
 - 用户入口：`& ./.cursor/skills/verify-waygo/run.ps1 issue5`、`issue1`、`design`（依各入口既有环境运行）。
+
+
+### ST-01–ST-06 头像 OSS 存储迁移
+
+依据：本轮已确认的 OSS 改造方案，接口头像协议、PRD 7.1 双向拉黑，详见 [OSS 存储迁移与恢复](WAYGO_OSS存储迁移与恢复.md)。
+
+| 规则 | 验收行为与源码覆盖 | 关联回归 / 执行状态 |
+| --- | --- | --- |
+| ST-01 | 默认 local、OSS 缺配置拒绝启动、安全文件键、不覆盖及幂等删除；LocalFileStorageTest、OssFileStorageTest | 配置、原头像接口；业务未执行 |
+| ST-02 | JPEG 重编码后先写文件再更新资料；存储失败不更新数据库；数据库失败补偿，提交确认丢失不删除仍被引用对象；AvatarStorageTest | 资料保存、失败后旧头像保持；业务未执行 |
+| ST-03 | 404 只表示缺失/不可见，OSS 权限/服务故障 503；维护禁上传但保留读取，no-store 与拉黑检查先于存储；AvatarStorageTest、issue1 A03 | issue1、issue5 头像上传、issue13 双向拉黑；浏览器未执行 |
+| ST-04 | 迁移默认只预检；数据库缺源、远端冲突、多目录同名异内容不写；全部文件含历史文件按大小/SHA-256 校验，可重入；AvatarMigrationTest | 生产迁移和文件/引用中途变化保护待部署环境验收 |
+| ST-05 | 恢复当前引用含 OSS 新头像，先预检、禁止覆盖冲突、可重复；AvatarMigrationTest | 恢复本地与 14 天备份流程待部署环境演练 |
+| ST-06 | 私有测试 Bucket + acceptance 随机前缀真实上传/读取、匿名拒绝、同键冲突、删除与缺失；OssStorageIT 显式开关 | 默认不执行，真实 OSS 联通与生产切换未执行 |
+
+本次实际只执行工程门禁与脚本静态检查；业务单元、数据库集成、真实 OSS、浏览器验收及生产迁移不得以工程门禁通过代替。定向命令及上线步骤见上述迁移文档，工程日志位于 `target/waygo-verification/oss-storage/`（不提交）。
+
+ST-01–ST-06 工程结果：最终 `./check.ps1 backend` 通过，测试源码编译通过；PowerShell/JavaScript 语法、合成 Compose 合并及差异检查通过。上述业务断言与真实 OSS 验收仍未执行。
+
+
+### ST-07 业务共用文件存储接口
+
+依据：用户确认“抽象成一个 OSS 上传下载删除接口，而不是每个业务都维护一套”；图片（JPEG/PNG）与 PDF，单文件最多 20 MiB。
+
+- StoredFileService 统一 upload/download/delete，local/OSS 共用适配器，生成命名空间+UUID 键；实际 MIME、20 MiB 有界读取、不可覆盖、幂等删除、错误映射和安全路径统一处理。
+- 新通用文件 files/ 与旧头像 avatars/ 隔离。原头像业务仍保留 2 MiB、PNG 重编码、原 URL 和可见性；迁移只处理旧头像键。没有新增公开文件 API 或聊天文件传输。
+- 覆盖：StoredFileServiceTest；关联 LocalFileStorageTest、OssFileStorageTest、AvatarStorageTest、AvatarMigrationTest、issue1 与 issue5 头像回归。业务测试未执行；工程日志 `target/waygo-verification/oss-storage/shared-engineering.log`。详见 [通用文件存储接口](WAYGO_通用文件存储接口.md)。
+
+ST-07 最终工程门禁 `./check.ps1 backend` 通过，最终日志为 `target/waygo-verification/oss-storage/shared-final-engineering.log`；新增业务测试已编译未执行，差异与合成 Compose 配置静态检查通过。

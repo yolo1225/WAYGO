@@ -61,7 +61,7 @@ public interface AuthMapper {
 
   List<String> findAvatarKeys(@Param("userId") long userId);
 
-  void updateAvatarKey(@Param("key") String key, @Param("userId") long userId);
+  int updateAvatarKey(@Param("key") String key, @Param("userId") long userId);
 
   Boolean isEligible(@Param("userId") long userId);
 
