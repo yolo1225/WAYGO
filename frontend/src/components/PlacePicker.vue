@@ -19,7 +19,13 @@ const error = ref(''), loading = ref(false), next = ref<string | null>(null), se
 const activeId = computed(() => expanded.value && active.value >= 0 && items.value[active.value] ? `${id}-${items.value[active.value]!.key}` : undefined)
 let generation = 0, searchTerm = '', timer: ReturnType<typeof setTimeout> | undefined
 function reset() { generation++; clearTimeout(timer); localItems.value = []; externalItems.value = []; next.value = null; active.value = -1; searched.value = false; loading.value = false; error.value = ''; providerError.value = '' }
-watch(text, () => { reset(); selected.value = undefined; mapOpen.value = false; if (!text.value.trim()) expanded.value = false }, { flush: 'sync' })
+watch(text, value => {
+  reset()
+  // Parent v-model props may arrive after choose() has recorded the selection.
+  // Preserve that selection only while the displayed text still matches it.
+  if (value !== selected.value?.name) { selected.value = undefined; mapOpen.value = false }
+  if (!value.trim()) expanded.value = false
+}, { flush: 'sync' })
 watch(() => props.disabled, disabled => { if (disabled) { reset(); expanded.value = false; mapOpen.value = false } })
 function schedule() {
   if (props.disabled || !text.value.trim()) { reset(); expanded.value = false; return }
@@ -40,7 +46,10 @@ function updatePopup() {
     maxHeight: `${Math.max(60, Math.min(320, flip ? above : below))}px`,
   }
 }
-function typed(event?: Event) { placeId.value = ''; if (!(event instanceof InputEvent) || !event.isComposing) schedule() }
+function typed(event?: Event) {
+  placeId.value = ''; selected.value = undefined; mapOpen.value = false
+  if (!(event instanceof InputEvent) || !event.isComposing) schedule()
+}
 async function search(more = false) {
   if (props.disabled || !text.value.trim() || more && (loading.value || !next.value)) return
   const current = ++generation
@@ -144,10 +153,6 @@ onBeforeUnmount(() => {
       v-if="!compact"
       :id="`${id}-help`"
     >{{ placeId ? '已选地点；修改文字可使用自定义地点。' : '输入即联想，也可以直接填写自定义地点。' }}</small>
-    <small
-      v-if="amapEnabled"
-      class="provider-notice"
-    >地点关键词会发送至高德地图以提供联想。</small>
     <div
       v-if="selected"
       class="selected-place"
@@ -250,7 +255,7 @@ onBeforeUnmount(() => {
 .place-suggestions li small { display: block; margin-top: 4px; font-size: 12px; }
 .place-suggestions li b { font-weight: 500; }
 .selected-place { display: flex; align-items: center; flex-wrap: wrap; gap: 4px 12px; }
-.selected-place small, .provider-notice { font-size: 12px; }
+.selected-place small { font-size: 12px; }
 .place-suggestions p { margin: 4px 8px; color: var(--waygo-muted); font-size: 13px; font-weight: 400; }
 .place-picker-compact { display: block; }
 </style>

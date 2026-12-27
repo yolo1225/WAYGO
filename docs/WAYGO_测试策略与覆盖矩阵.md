@@ -761,3 +761,5 @@ Issue #18 工程记录：`./check.ps1 frontend` 已通过 ESLint、TypeScript �
 依据服务器实际部署形态，配置统一取根 .env，经 Docker Compose 映射到后端。GET /client-config 要求登录、no-store，仅投影高德浏览器参数，关闭、未授权或缺少凭据时返回禁用及空凭据。前端不再依赖 VITE_AMAP_*。新增 RuntimeConfigServiceTest 覆盖开关、许可、缺失字段与输出，issue18 增加真实配置接口登录和白名单契约。业务测试未运行。关联为部署脚本、dev.ps1 导入、浏览器联想开关。服务器尚未发布本轮更改。
 
 I18-05 工程复验：`./check.ps1` 已通过前端 lint/类型/构建、后端格式/主测试源码编译/ArchitectureTest/JavaConventionTest。日志 `target/issue18-runtime-engineering.log`。Compose 叠加文件经 `docker compose ... config --quiet` 静态校验，PowerShell 语法通过，Playwright --list 发现 7 个用例。新增 RuntimeConfigServiceTest、浏览器契约与真实高德仍未执行。本轮未连接或变更服务器。
+
+I18-02/03 点选回填修复：父组件 v-model 回传的选中名称不再被当作手动修改而清除位置；真实 input 事件仍立即清除关联和地图。既有键盘与鼠标点选用例增加回填后切换焦点仍保留地图按钮的断言。业务用例未执行，关联回归为手填、清空、同名候选切换及地图关闭/重选。
