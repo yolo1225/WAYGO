@@ -12,7 +12,7 @@ import { setSessionHandlers } from './api/client'
 const router = createRouter({
   history: createWebHistory(),
   routes,
-  scrollBehavior: (_to, _from, savedPosition) => savedPosition || ({ top: 0 }),
+  scrollBehavior: (to, _from, savedPosition) => ['/trips', '/my-trips', '/messages', '/profile'].includes(to.path) ? false : savedPosition || ({ top: 0 }),
 })
 
 const app = createApp(App)

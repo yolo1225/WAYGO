@@ -115,25 +115,6 @@ watch(status, value => { if (value) toast.success(value) })
 </script>
 <template>
   <section class="page publish-page">
-    <header class="task-heading">
-      <RouterLink
-        class="task-back"
-        to="/my-trips"
-      >
-        <van-icon
-          name="arrow-left"
-          aria-hidden="true"
-        />我的行程
-      </RouterLink><span>{{ editing ? '编辑行程' : '发布行程' }}</span><button
-        v-if="!editing"
-        class="text-button"
-        type="button"
-        :disabled="busy"
-        @click="saveDraft"
-      >
-        保存草稿
-      </button>
-    </header>
     <RouterLink
       class="back"
       to="/my-trips"

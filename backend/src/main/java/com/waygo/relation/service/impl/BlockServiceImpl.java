@@ -92,7 +92,8 @@ public class BlockServiceImpl implements BlockService {
                       date instanceof Timestamp t
                           ? t.toInstant().toString()
                           : ((LocalDateTime) date).toInstant(ZoneOffset.UTC).toString();
-                  return new BlockPage.Item(String.valueOf(row.get("target_id")), time);
+                  return new BlockPage.Item(
+                      String.valueOf(row.get("target_id")), (String) row.get("nickname"), time);
                 })
             .toList(),
         next);

@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { useToast } from '../composables/useToast'
-import { computed, ref, watch } from 'vue'
+import { computed, onBeforeUnmount, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { apiClient } from '../api/client'
 import { dateLabel, timeLabel, travelModes, tripStatus } from '../api/types'
@@ -21,6 +21,7 @@ const session = useSessionStore()
 const trip = ref<Trip | null>(null)
 const loading = ref(true)
 const error = ref('')
+const unavailable = ref(false)
 const actionError = ref('')
 const status = ref('')
 const busy = ref(false)
@@ -61,18 +62,23 @@ const applyDisabledHint = computed(() => {
 async function load() {
   const current = ++generation
   if (trip.value?.tripId !== String(route.params.id)) trip.value = null
-  loading.value = true; error.value = ''; status.value = ''; action.value = ''
+  loading.value = true; error.value = ''; unavailable.value = false; status.value = ''; action.value = ''
   try { const response = await apiClient.get<Trip>(`/trips/${encodeURIComponent(String(route.params.id))}`); if (current === generation) trip.value = response.data }
   catch (reason) {
     if (current === generation) {
       const code = (reason as {response?: {status?: number}}).response?.status
       if (code && [401, 403, 404].includes(code)) trip.value = null
-      error.value = code === 404 ? '这条行程当前不可见或已不存在。' : apiError(reason)
+      if (code === 403 || code === 404) unavailable.value = true
+      else error.value = apiError(reason)
     }
   }
   finally { if (current === generation) loading.value = false }
 }
-watch(() => route.params.id, load, { immediate: true })
+watch(() => route.params.id, () => {
+  if (/^\/trips\/\d+$/.test(route.path)) void load()
+  else generation++
+}, { immediate: true })
+onBeforeUnmount(() => { generation++ })
 function confirm(kind: string) { actionError.value = ''; operationKey = globalThis.crypto.randomUUID(); action.value = kind }
 async function execute() {
   if (!trip.value || busy.value) return
@@ -105,20 +111,12 @@ watch(status, value => { if (value) toast.success(value) })
 
 <template>
   <section class="page detail-page">
-    <header class="task-heading">
-      <RouterLink
-        class="task-back"
-        :to="backToTrips"
-      >
-        <van-icon
-          name="arrow-left"
-          aria-hidden="true"
-        />行程大厅
-      </RouterLink><span
-        class="task-heading-status"
-        :class="tripStatus(trip || { remainingSeats: 0 }) === '招募中' ? 'open' : 'paused'"
-      >{{ trip ? tripStatus(trip) : '行程详情' }}</span>
-    </header>
+    <h1
+      v-if="!trip"
+      class="loading-status"
+    >
+      行程详情
+    </h1>
     <RouterLink
       class="back"
       :to="backToTrips"
@@ -135,6 +133,26 @@ watch(status, value => { if (value) toast.success(value) })
       v-if="!trip && loading"
       detail
     />
+    <FeedbackState
+      v-else-if="unavailable"
+      title="这条行程当前不可见"
+      description="行程可能已不存在，或你当前无权查看。已加入的同行安排可在“我的行程”中查看。"
+    >
+      <div class="action-row">
+        <RouterLink
+          class="button primary"
+          :to="backToTrips"
+        >
+          返回行程大厅
+        </RouterLink>
+        <RouterLink
+          class="text-button"
+          to="/my-trips?tab=member"
+        >
+          查看同行安排
+        </RouterLink>
+      </div>
+    </FeedbackState>
     <FeedbackState
       v-else-if="!trip"
       :loading="loading"
@@ -203,10 +221,7 @@ watch(status, value => { if (value) toast.success(value) })
           </article>
         </div><aside class="detail-aside">
           <div class="surface join detail-action-panel">
-            <span class="join-heading"><span>同行名额</span><span
-              class="badge"
-              :class="tripStatus(trip) === '招募中' ? 'open' : 'paused'"
-            >{{ tripStatus(trip) }}</span></span><h2>还可加入 {{ trip.remainingSeats }} 人</h2><div
+            <span class="join-heading">同行名额</span><h2>还可加入 {{ trip.remainingSeats }} 人</h2><div
               class="seat-line"
               aria-hidden="true"
             >

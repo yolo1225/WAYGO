@@ -3,6 +3,7 @@ import { watch, ref } from 'vue'
 import { RouterLink, useRoute, useRouter } from 'vue-router'
 import { apiClient } from '../api/client'
 import { useSessionStore } from '../stores/session'
+import AvatarUpload from '../components/AvatarUpload.vue'
 import FeedbackState from '../components/FeedbackState.vue'
 
 const route = useRoute()
@@ -18,6 +19,7 @@ const gender = ref('')
 const status = ref('')
 const error = ref('')
 const busy = ref(false)
+const avatarBusy = ref(false)
 const profileLoading = ref(false)
 const profileError = ref('')
 const path = () => route.path
@@ -34,6 +36,7 @@ function message(reason) {
 }
 
 async function submit() {
+  if (busy.value || avatarBusy.value) return
   busy.value = true
   error.value = ''
   status.value = ''
@@ -78,20 +81,6 @@ async function logout() {
   try {
     await session.logout()
     await router.replace('/login')
-  } catch (reason) {
-    error.value = message(reason)
-  }
-}
-
-async function upload(event) {
-  const file = event.target.files?.[0]
-  if (!file) return
-  const data = new globalThis.FormData()
-  data.append('file', file)
-  try {
-    await apiClient.put('/me/avatar', data)
-    await session.refresh()
-    status.value = '头像已更新。'
   } catch (reason) {
     error.value = message(reason)
   }
@@ -154,16 +143,13 @@ watch(() => route.path, () => {
           >
             ← 返回个人资料
           </RouterLink>
-          <p class="eyebrow">
+          <p
+            v-if="path() !== '/profile/edit'"
+            class="eyebrow"
+          >
             WAYGO · 维途
           </p>
           <h1>{{ pageTitle() }}</h1>
-          <p
-            v-if="path() !== '/profile/edit'"
-            class="lede"
-          >
-            让每一次出发，都有人同行。
-          </p>
           <form
             v-if="['/login', '/register'].includes(path())"
             @submit.prevent="submit"
@@ -250,45 +236,77 @@ watch(() => route.path, () => {
           <template v-else>
             <div
               v-if="session.profile"
-              class="profile-summary"
+              class="profile-editor-avatar"
             >
-              <h2>{{ session.profile.nickname }}</h2>
-              <p>{{ session.profile.email }} · {{ session.profile.emailVerified ? '邮箱已验证' : '邮箱未验证' }}</p>
-            </div>
-            <form @submit.prevent="submit">
-              <label>昵称<input
-                v-model="nickname"
-                autocomplete="nickname"
-                maxlength="50"
-                required
-              ></label>
-              <label>学校（选填）<input
-                v-model="school"
-                maxlength="120"
-              ></label>
-              <label>学院（选填）<input
-                v-model="college"
-                maxlength="120"
-              ></label>
-              <label>性别（选填）<select v-model="gender"><option value="">未公开</option><option value="MALE">男</option><option value="FEMALE">女</option><option value="NON_BINARY">非二元</option><option value="OTHER">其他</option></select></label>
-              <p
-                v-if="school || college"
-                class="lede"
-              >
-                学校和学院为自行填写信息，尚未核验。
-              </p>
-              <button
-                class="primary-btn"
+              <AvatarUpload
                 :disabled="busy"
+                @busy="avatarBusy = $event"
+              />
+              <p class="avatar-save-note">
+                头像选择后立即更新，其他资料需保存。
+              </p>
+            </div>
+            <form
+              class="profile-editor-form"
+              @submit.prevent="submit"
+            >
+              <fieldset
+                :disabled="busy"
+                class="profile-editor-fields"
               >
-                保存资料
-              </button>
+                <legend>公开资料</legend>
+                <p class="section-description">
+                  这些信息会展示在你的公开名片中。
+                </p>
+                <div class="profile-editor-grid">
+                  <label class="full-width">昵称<input
+                    v-model="nickname"
+                    autocomplete="nickname"
+                    maxlength="50"
+                    required
+                  ></label>
+                  <label>学校（选填）<input
+                    v-model="school"
+                    autocomplete="organization"
+                    maxlength="120"
+                  ></label>
+                  <label>学院（选填）<input
+                    v-model="college"
+                    maxlength="120"
+                  ></label>
+                  <label>性别（选填）<select v-model="gender"><option value="">未公开</option><option value="MALE">男</option><option value="FEMALE">女</option><option value="NON_BINARY">非二元</option><option value="OTHER">其他</option></select></label>
+                </div>
+                <p
+                  v-if="school || college"
+                  class="profile-field-note"
+                >
+                  学校和学院为自行填写信息，尚未核验。
+                </p>
+              </fieldset>
+              <section
+                v-if="session.profile"
+                class="profile-account-info"
+                aria-labelledby="profile-account-heading"
+              >
+                <h2 id="profile-account-heading">
+                  账号信息 <small>仅你可见</small>
+                </h2>
+                <div class="account-email">
+                  <div><span>登录邮箱</span><p>{{ session.profile.email }}</p></div><span
+                    class="badge"
+                    :class="session.profile.emailVerified ? 'open' : 'paused'"
+                  >{{ session.profile.emailVerified ? '已验证' : '未验证' }}</span>
+                </div>
+              </section>
+              <div class="profile-editor-actions">
+                <button
+                  class="primary-btn"
+                  :disabled="busy || avatarBusy"
+                >
+                  {{ busy ? '正在保存…' : '保存资料' }}
+                </button>
+              </div>
             </form>
-            <label class="file-picker">更新头像<input
-              type="file"
-              accept="image/png,image/jpeg"
-              @change="upload"
-            ></label>
             <RouterLink
               v-if="path() === '/profile' && session.profile"
               :to="{ path: `/users/${session.profile.userId}/profile`, query: { returnTo: route.fullPath } }"
@@ -353,18 +371,39 @@ watch(() => route.path, () => {
 .auth-frame.single-column {
   grid-template-columns: minmax(0, 1fr);
   min-height: 0;
-  max-width: 640px;
+  max-width: 720px;
   margin-inline: auto;
 }
 .profile-edit-page .auth-main {
-  padding: 32px;
+  padding: 32px 40px;
 }
 .profile-edit-page .auth-card {
-  max-width: 520px;
+  max-width: 640px;
 }
 @media (max-width: 599px) {
   .profile-edit-page .auth-main {
     padding: 20px 16px;
   }
+}
+.profile-editor-avatar { padding-block:20px 28px; border-bottom:1px solid var(--waygo-outline); margin-bottom:28px; }
+.avatar-save-note { margin:16px 0 0; color:var(--waygo-muted); font-size:13px; }
+.profile-editor-fields { margin:0; padding:0; min-width:0; border:0; }
+.profile-editor-fields legend { padding:0; margin-bottom:6px; font-size:18px; font-weight:650; }
+.section-description { margin:0 0 20px; color:var(--waygo-muted); font-size:14px; }
+.profile-editor-grid { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:20px; }
+.profile-editor-grid .full-width { grid-column:1 / -1; }
+.profile-field-note { margin:16px 0 0; color:var(--waygo-muted); font-size:13px; }
+.profile-account-info { margin-top:12px; padding-top:24px; border-top:1px solid var(--waygo-outline); }
+.profile-account-info h2 { display:flex; align-items:baseline; gap:12px; margin:0 0 16px; font-size:18px; }
+.profile-account-info h2 small { color:var(--waygo-muted); font-size:12px; font-weight:400; }
+.account-email { display:flex; flex-wrap:wrap; align-items:center; justify-content:space-between; gap:12px; }
+.account-email > div { min-width:0; }
+.account-email > div > span { color:var(--waygo-muted); font-size:13px; }
+.account-email p { margin:4px 0 0; overflow-wrap:anywhere; font-size:15px; }
+.profile-editor-actions { padding-top:20px; }
+.profile-editor-actions .primary-btn { width:100%; min-height:48px; }
+@media(max-width:599px) {
+  .profile-editor-grid { grid-template-columns:minmax(0,1fr); gap:16px; }
+  .profile-editor-avatar { padding-top:0; padding-bottom:24px; margin-bottom:24px; }
 }
 </style>

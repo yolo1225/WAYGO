@@ -660,3 +660,57 @@ I7-11/I7-12 已接入账号列表与状态变更、行程列表与管理取消�
 数据库集成包含 AccountAndTripModerationIT 13、BlockVisibilityIT 6、ContactExchangeIT 5、ConversationSyncIT 8、DirectConversationIT 3、LastActiveManagerIT 1、MigrationIT 2、NotificationCenterIT 7、PlaceAndStatisticsIT 7、ReportAdministrationIT 6、ReportSubmissionIT 10、TripExpiryIT 1、TripGroupConversationIT 6、TripLifecycleIT 1，合计 76。以上覆盖相应规则中已有的持久化、并发、回滚和生命周期断言；原矩阵尚未建立的边界测试不因此变为已覆盖。
 
 本轮最终：现有完整后端套件通过 + 37 条真实浏览器路径通过；SMTP 的 2 条既定延期继续保留。首轮失败均属测试环境、定位或时序问题，修正后定向复跑通过，没有改动生产代码或降低业务预期。所有本轮 API/浏览器进程与 Testcontainers 测试库已关闭清理，保留其他项目的原有容器。证据目录不提交。未提交、推送或更改远端 Ticket。
+
+
+## UX-11–UX-13 列表缓存与通知优化
+
+| 规则 | 设计依据与验收边界 | 已有/新增覆盖 | 关联回归 | 状态 |
+| --- | --- | --- | --- | --- |
+| UX-11 | 本轮确认方案：URL 隔离、30 秒 SWR、一级 KeepAlive、操作/WS 失效、账号清理、晚到响应隔离 | issue5 新增 Tab 阻塞和缓存回访；账号切换/TTL/分页边界见实施记录 | issue2、issue4、issue5、issue12 | 工程检查；业务未执行 |
+| UX-12 | 通知卡片乐观已读并跳转、失败回滚、类型/时间分组、零未读禁用、throughId 并发边界 | issue6 更新持久化/直接跳转/回滚；issue15 更新案件入口；并发边界待验 | issue6、issue15 | 工程检查；业务未执行 |
+| UX-13 | 首次骨架、后台保留列表、错误重试、无障碍占位 | issue5 阻塞骨架断言；design 关联布局；320/390/768/1440 待验 | design | 工程检查；视觉未执行 |
+
+详情和定向命令：[列表缓存与通知优化实施记录](WAYGO_列表缓存与通知优化实施记录.md)。
+
+
+### UX-14 拉黑后的公开资料状态
+
+依据：PRD 7.1 双方公开资料隐藏、本人可解除拉黑；本轮截图反馈。
+
+- 主动拉黑：隐藏资料与关注，显示“你已拉黑该用户”，保留原路返回、更多菜单解除拉黑和管理黑名单；刷新或直接访问仍一致。已确认本人拉黑时不请求不可见资料。
+- 解除：重新核对黑名单并加载资料；对方仍限制访问时仅显示中性“这份资料当前不可见”，不得推断对方拉黑关系。
+- 404/403 不再显示暂时加载失败或无效重试；网络/服务错误继续允许重试。黑名单写入成功使旧查询响应失效，防止晚到响应覆盖操作结果。
+- 覆盖：issue13.spec.mjs 新增公开资料拉黑/刷新/解除/对方限制回归；关联 issue5 资料返回与关注、issue13 私信/群聊。
+- 实际检查：`./check.ps1 -Scope frontend`；`node --check .cursor/skills/verify-waygo/issue13.spec.mjs`。业务及浏览器未执行。用户定向入口：`& ./.cursor/skills/verify-waygo/run.ps1 issue13`。
+
+
+### UX-15 行程不可见与服务故障分离
+
+PRD 7.1：拉黑后普通行程详情隐藏，已确认同行的必要安排由“我的行程”保留。详情 403/404 清除旧数据并显示中性不可见状态，不提供无效重试，不推断他方拉黑；保留大厅、同行安排、黑名单入口。网络/5xx 保留真实错误和重试。详情卸载后晚到响应不得回写。
+
+覆盖：issue13.spec.mjs 新增“详情→发布者资料→拉黑→返回详情→解除恢复→503可重试”回归，关联既有共同同行安排用例与 issue2 详情加载。业务/浏览器未执行；静态入口 `./check.ps1 -Scope frontend`，测试源码语法 `node --check .cursor/skills/verify-waygo/issue13.spec.mjs`；用户验收 `& ./.cursor/skills/verify-waygo/run.ps1 issue13`。
+
+
+### UX-16 全页面信息结构与导航层级
+
+依据：本轮确认方案（移动端顶栏负责返回/页面名，正文负责内容/状态，异常卡片保留必要下一步）。覆盖全 17 个视图组件及多路由模式，见 [全页面信息结构检查](WAYGO_全页面信息结构检查.md)。移除详情/发布第二套导航、重复行程状态及不可见卡片黑名单入口；二级页统一顶栏返回；发布/聊天/资料保留实质上下文；主栏目 page 与所属栏目 location 语义分开。源码结构检查完成，浏览器视觉与业务未执行。
+
+测试源码：design.spec.mjs 新增 UX-16；issue5 和 issue13 更新顶栏返回名称与异常页面退出链路；关联 issue14 提交反馈、发布未保存离开、320–1440 响应式和移动键盘输入区。实际工程检查 `./check.ps1 -Scope frontend`，浏览器入口及待验范围见检查记录。UX-15 的“黑名单入口”由本条取代，仅在明确本人主动拉黑的资料页保留。
+
+
+### UX-17 私信提示与黑名单昵称
+
+本轮确认：额度提示按最新用户文案显示“关注前你还可以发送 X 条私信”；本人黑名单以昵称识别，不显示账号编号。GET /me/blocks 在原 userId/blockedAt 基础上增加 nickname（缺失允许 null），只展示本人主动拉黑账号的昵称，不展开资料、不透露对方拉黑状态；排序、分页、权限不变。前端昵称为空时显示“昵称暂不可用”。
+
+覆盖：BlockVisibilityIT 增加昵称、改名后刷新、公开资料仍不可见及字段白名单断言；issue13 增加黑名单昵称展示。关联：issue5 私信额度、issue13 拉黑/解除。测试源码已更新，业务/集成/浏览器未执行。工程检查：`./check.ps1`（前后端 engineering）；测试源码语法 `node --check .cursor/skills/verify-waygo/issue13.spec.mjs`。
+
+
+### UX-18 资料编辑与头像上传
+
+依据：用户本轮截图与明确要求“点击头像上传、显示头像、重新设计资料页”，沿用 UI 城市导视与既有 PUT /me/avatar（JPEG/PNG、2 MiB、服务端重编码）协议。
+
+- 资料编辑：头像置顶且直接可点，公开资料分组；邮箱与验证状态作为仅本人可见的只读账号信息；桌面学校/学院两列，窄屏单列；保存资料不提交头像。头像选择即上传，其余资料明确需保存。
+- 共用 AvatarUpload：已有图像/昵称回退、原生文件选择器、客户端类型/非空/大小校验、即时本地预览、上传反馈、失败恢复、重复文件可重选；对象 URL 在替换/卸载释放。成功由会话 Store 更新头像地址并递增版本，刷新同地址图像；账号不一致忽略结果。个人资料首页复用可点击头像。
+- 回归源码：issue5.spec.mjs UX-18 覆盖点击唤起选择器、成功持久化、原头像回滚、格式和大小边界、保留未保存昵称、保存后与刷新后显示；issue1 已有头像 API 类型/权限/持久化回归。design 原有多断点资料页关联视觉检查。
+- 实际执行：`./check.ps1`（前端 lint/类型/构建及后端 Engineering）；`node --check .cursor/skills/verify-waygo/issue5.spec.mjs`。业务/集成/浏览器未执行，上传视觉、真实设备文件选择器和屏幕阅读器仍待用户验收。
+- 用户入口：`& ./.cursor/skills/verify-waygo/run.ps1 issue5`、`issue1`、`design`（依各入口既有环境运行）。

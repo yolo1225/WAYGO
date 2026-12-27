@@ -1,5 +1,6 @@
 import axios from 'axios'
-import { onScopeDispose, ref, shallowRef, watch } from 'vue'
+import { onActivated, onDeactivated, onScopeDispose, ref, shallowRef, watch } from 'vue'
+import { cachedCollection, evictCollection, collectionTTL, fetchCollection, observeCollections, saveCollection } from './collectionCache'
 import { apiClient } from '../api/client'
 import type { Page } from '../api/types'
 
@@ -14,51 +15,62 @@ export function apiError(reason: unknown, unavailable = false): string {
 
 export function useCollection<T>(url: () => string) {
   const items = shallowRef<T[]>([])
-  const loading = ref(false)
-  const error = ref('')
-  const initialized = ref(false)
+  const loading = ref(false), refreshing = ref(false), error = ref(''), initialized = ref(false)
   const nextCursor = ref<string | null>(null)
-  let generation = 0
-  let controller: AbortController | null = null
-
-  async function load(more = false) {
-    controller?.abort()
-    controller = new AbortController()
-    const current = ++generation
+  let generation = 0, target = '', active = true, disposed = false
+  let scheduled: ReturnType<typeof setTimeout> | undefined
+  function restore() {
+    const entry = cachedCollection(target)
+    items.value = entry ? entry.items as T[] : []
+    nextCursor.value = entry?.nextCursor ?? null
+    initialized.value = Boolean(entry); error.value = ''
+  }
+  async function load(more = false, force = true) {
+    if (disposed || !active) return
     const targetUrl = url()
-    loading.value = true
-    error.value = ''
-    if (!targetUrl) {
-      items.value = []
-      nextCursor.value = null
-      initialized.value = true
-      loading.value = false
-      return
-    }
+    if (target !== targetUrl) { generation++; target = targetUrl; restore() }
+    if (!targetUrl) { items.value = []; nextCursor.value = null; initialized.value = true; loading.value = false; refreshing.value = false; return }
+    const entry = cachedCollection(targetUrl)
+    if (!more && !force && entry && !entry.dirty && Date.now() - entry.fetchedAt < collectionTTL) { restore(); return }
+    if (more && (loading.value || !nextCursor.value)) return
+    const current = ++generation
+    loading.value = true; refreshing.value = initialized.value; error.value = ''
     try {
-      const response = await apiClient.get<Page<T>>(targetUrl, {
-        params: more ? { cursor: nextCursor.value } : undefined,
-        signal: controller.signal,
-      })
-      if (current !== generation) return
-      if (!Array.isArray(response.data.items)) throw new Error('Invalid list response')
-      items.value = more ? [...items.value, ...response.data.items] : response.data.items
-      nextCursor.value = response.data.nextCursor
-      initialized.value = true
+      const data = more
+        ? (await apiClient.get<Page<T>>(targetUrl, { params: { cursor: nextCursor.value } })).data
+        : await fetchCollection<T>(targetUrl, async () => (await apiClient.get<Page<T>>(targetUrl)).data)
+      if (disposed || current !== generation || targetUrl !== url()) return
+      if (!data) { schedule(); return }
+      if (!Array.isArray(data.items)) throw new Error('Invalid list response')
+      const result = more ? [...items.value, ...data.items] : data.items
+      if (JSON.stringify(result) !== JSON.stringify(items.value)) items.value = result
+      nextCursor.value = data.nextCursor; initialized.value = true
+      saveCollection(targetUrl, items.value, data.nextCursor)
     } catch (reason) {
       if (axios.isCancel(reason)) return
-      if (current === generation) {
+      if (current === generation && !disposed) {
         const status = (reason as { response?: { status?: number } }).response?.status
-        if (status && [401, 403, 404].includes(status)) { items.value = []; nextCursor.value = null }
+        if (status && [401, 403, 404].includes(status)) { items.value = []; nextCursor.value = null; evictCollection(targetUrl) }
         error.value = apiError(reason, true)
       }
     } finally {
-      if (current === generation) loading.value = false
+      if (current === generation) { loading.value = false; refreshing.value = false }
     }
   }
-
-  onScopeDispose(() => controller?.abort())
-  watch(url, () => { void load() }, { immediate: true })
-  return { items, loading, initialized, error, nextCursor, load }
+  function schedule() {
+    clearTimeout(scheduled)
+    scheduled = setTimeout(() => { if (active && !disposed) void load(false, false) }, 0)
+  }
+  const unsubscribe = observeCollections((prefix, clear) => {
+    if (clear) { generation++; items.value = []; nextCursor.value = null; initialized.value = false; error.value = ''; loading.value = false; refreshing.value = false }
+    else if (target.startsWith(prefix)) { generation++; loading.value = false; schedule() }
+  })
+  onDeactivated(() => { active = false; generation++; loading.value = false; refreshing.value = false; clearTimeout(scheduled) })
+  onActivated(() => { active = true; void load(false, false) })
+  onScopeDispose(() => { disposed = true; generation++; clearTimeout(scheduled); unsubscribe() })
+  watch(url, value => { generation++; target = value; restore(); if (active) void load(false, false) }, { immediate: true, flush: 'sync' })
+  function replaceItems(value: T[]) {
+    generation++; loading.value = false; refreshing.value = false; items.value = value
+  }
+  return { items, loading, refreshing, initialized, error, nextCursor, load, replaceItems }
 }
-

@@ -31,7 +31,7 @@ export const useBlockStore = defineStore('blocks', () => {
     return task
   }
   function clear() { generation++; fetchedAt = 0; inflight = null; userIds.value = []; initialized.value = false; loading.value = false; error.value = '' }
-  function setBlocked(userId: string, blocked: boolean) { userIds.value = blocked ? [...new Set([...userIds.value, userId])] : userIds.value.filter(id => id !== userId); fetchedAt = 0 }
+  function setBlocked(userId: string, blocked: boolean) { generation++; inflight = null; loading.value = false; initialized.value = true; error.value = ''; userIds.value = blocked ? [...new Set([...userIds.value, userId])] : userIds.value.filter(id => id !== userId); fetchedAt = 0 }
   watch(() => session.account?.userId, clear, { flush: 'sync' })
   return { userIds, loading, initialized, error, refresh, clear, setBlocked }
 })

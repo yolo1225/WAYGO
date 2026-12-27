@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { useToast } from '../composables/useToast'
 import { computed, nextTick, onScopeDispose, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { apiClient } from '../api/client'
@@ -76,6 +77,8 @@ async function submit() {
   } catch (failure) { actionError.value = apiError(failure, true) }
   finally { busy.value = false }
 }
+const toast = useToast()
+watch(status, value => { if (value) toast.success(value) })
 </script>
 
 <template>
@@ -95,13 +98,6 @@ async function submit() {
         {{ creating ? '查看案件' : '提交举报 / 反馈' }}
       </button>
     </header>
-    <p
-      v-if="status"
-      class="success"
-      role="status"
-    >
-      {{ status }}
-    </p>
     <p
       v-if="actionError"
       id="report-action-error"

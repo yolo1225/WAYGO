@@ -1,24 +1,29 @@
 <script setup lang="ts">
+import { useLoadingAnnouncement } from '../composables/useLoadingAnnouncement'
+import { usePageScroll } from '../composables/usePageScroll'
 import { useToast } from '../composables/useToast'
-import { computed, ref, watch } from 'vue'
+import { computed, onDeactivated, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { apiClient } from '../api/client'
 import { apiError, useCollection } from '../composables/useCollection'
 import { dateLabel, timeLabel } from '../api/types'
+import CollectionLoading from '../components/CollectionLoading.vue'
 import FeedbackState from '../components/FeedbackState.vue'
 import ConfirmDialog from '../components/ConfirmDialog.vue'
 interface Item { tripId: string; participationId?: string; role?: string; status?: string; originText?: string; destinationText?: string; departureStart?: string; endReason?: string; canLeave?: boolean; groupConversationId?: string; draftId?: string; version?: string; paused?: boolean; remainingSeats?: number; fields?: { origin?: {text:string}; destination?: {text:string} } }
 interface Application { applicationId:string; userId:string; note?:string; applicant?:{nickname?:string} }
+usePageScroll()
 const route = useRoute()
 const router = useRouter()
 const tab = ref(String(route.query.tab || 'owner'))
-watch(() => route.query.tab, value => { tab.value = ['owner','member','history','drafts'].includes(String(value)) ? String(value) : 'owner' })
+watch(() => route.query.tab, value => { if (route.path !== '/my-trips') return; tab.value = ['owner','member','history','drafts'].includes(String(value)) ? String(value) : 'owner' })
 const tabs:Record<string,string> = { owner:'我发布的', member:'已加入', history:'历史行程', drafts:'草稿箱' }
 const url = computed(() => tab.value === 'drafts' ? '/trip-drafts' : `/me/trips?${tab.value === 'history' ? 'scope=HISTORY' : `scope=CURRENT&role=${tab.value === 'owner' ? 'OWNER' : 'MEMBER'}`}`)
-const {items,loading,error,nextCursor,load} = useCollection<Item>(()=>url.value)
+const {items,loading,refreshing,initialized,error,nextCursor,load} = useCollection<Item>(()=>url.value)
+const loadingAnnouncement = useLoadingAnnouncement(() => loading.value && !initialized.value ? '正在加载列表' : refreshing.value ? '正在更新列表' : '')
 const selected = ref(''), remaining = ref<number | null>(null)
 watch(() => route.query.review, value => {
-  if (typeof value === 'string' && value) { tab.value = 'owner'; void review(value) }
+  if (route.path === '/my-trips' && typeof value === 'string' && value) { tab.value = 'owner'; void review(value) }
 }, { immediate: true })
 const applications = useCollection<Application>(() => selected.value ? `/trips/${encodeURIComponent(selected.value)}/applications?status=PENDING` : '')
 const action = ref<{url:string;title:string;body?:object}|null>(null), busy=ref(false), actionError=ref(''), status=ref('')
@@ -63,6 +68,7 @@ async function execute() {
     busy.value = false
   }
 }
+onDeactivated(() => { action.value = null; selected.value = ''; actionError.value = '' })
 const toast = useToast()
 watch(status, value => { if (value) toast.success(value) })
 </script>
@@ -110,16 +116,35 @@ watch(status, value => { if (value) toast.success(value) })
     >
       {{ actionError }}
     </p>
+    <p
+      class="loading-status"
+      role="status"
+    >
+      {{ loadingAnnouncement }}
+    </p>
+    <CollectionLoading v-if="loading && !initialized" />
     <FeedbackState
-      v-if="loading && !items.length || error || !items.length"
-      :loading="loading"
+      v-else-if="!items.length"
+      :loading="loading && !initialized"
       :error="error"
       :title="tab === 'drafts' ? '暂无草稿' : '暂无行程'"
       :description="tab === 'drafts' ? '保存的草稿将在这里显示。' : '发布行程或加入同行后，在这里查看安排。'"
       @retry="load()"
     />
+    <p
+      v-else-if="error"
+      class="form-error"
+      role="alert"
+    >
+      {{ error }} <button
+        class="text-button"
+        @click="load()"
+      >
+        重试
+      </button>
+    </p>
     <div
-      v-else
+      v-if="items.length"
       class="mytrip-grid"
     >
       <div class="form-stack">

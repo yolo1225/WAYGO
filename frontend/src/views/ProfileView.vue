@@ -1,10 +1,13 @@
 <script setup lang="ts">
-import { onMounted, ref } from 'vue'
+import { usePageScroll } from '../composables/usePageScroll'
+import { onMounted, onDeactivated, ref } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { useSessionStore } from '../stores/session'
 import { apiError } from '../composables/useCollection'
 import ConfirmDialog from '../components/ConfirmDialog.vue'
+import AvatarUpload from '../components/AvatarUpload.vue'
 import FeedbackState from '../components/FeedbackState.vue'
+usePageScroll()
 const session = useSessionStore()
 const router = useRouter()
 const route = useRoute()
@@ -38,6 +41,7 @@ async function loadProfile() {
 }
 
 onMounted(loadProfile)
+onDeactivated(() => { confirm.value = false })
 </script>
 
 <template>
@@ -66,15 +70,10 @@ onMounted(loadProfile)
       class="surface"
     >
       <div class="profile-hero">
-        <img
-          v-if="session.profile.avatarUrl"
-          class="avatar profile-avatar"
-          :src="session.profile.avatarUrl"
-          alt="我的头像"
-        ><span
-          v-else
-          class="avatar profile-avatar"
-        >{{ session.profile.nickname?.slice(0, 1) }}</span><div>
+        <AvatarUpload
+          compact
+          :disabled="busy"
+        /><div>
           <h2>{{ session.profile.nickname }}</h2><p>
             <span
               class="badge"

@@ -1,5 +1,6 @@
 <script setup lang="ts">
-import { computed, nextTick, onBeforeUnmount, ref, watch } from 'vue'
+import { usePageScroll } from '../composables/usePageScroll'
+import { computed, nextTick, onActivated, onDeactivated, onBeforeUnmount, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { apiClient } from '../api/client'
 import { apiError } from '../composables/useCollection'
@@ -12,6 +13,7 @@ import TripContacts from '../components/TripContacts.vue'
 import { useIdentityStore } from '../stores/identities'
 import { useConversationStore, type Conversation } from '../stores/conversations'
 interface Message { messageId: string; seq: string; kind: string; senderId: string; text?: string; createdAt: string; systemCode?: string }
+usePageScroll()
 const route = useRoute(), router = useRouter(), session = useSessionStore(), realtime = useRealtimeStore()
 const conversationStore = useConversationStore()
 const visibleCount = ref(20)
@@ -19,7 +21,8 @@ const conversations = computed(() => conversationStore.items.slice(0, visibleCou
 const hasMore = computed(() => visibleCount.value < conversationStore.items.length)
 async function load(more = false) { if (more) visibleCount.value += 20; else await conversationStore.refresh(true) }
 void conversationStore.refresh()
-const id = computed(() => String(route.params.conversationId || ''))
+const active = ref(true)
+const id = computed(() => active.value && route.path.startsWith('/messages') ? String(route.params.conversationId || '') : '')
 const current = computed(() => conversationStore.items.find(item => item.conversationId === id.value))
 const identities = useIdentityStore()
 function conversationTitle(item?: Conversation) {
@@ -124,6 +127,7 @@ async function syncMessages(clear = false) {
 const ready = computed(() => realtime.ready), connecting = computed(() => realtime.connecting), connection = computed(() => realtime.status)
 function connect() { realtime.reconnect() }
 const unsubscribeRealtime = realtime.subscribe(data => {
+  if (!active.value) return
   if (data.type === 'session.ready' || data.type === 'session.refresh') void syncMessages()
   if (data.type === 'message.ack' && data.clientMessageId === pendingId && data.conversationId === id.value) {
     clearTimeout(timer); sending.value = false
@@ -144,11 +148,13 @@ function send() {
 }
 watch(id, () => { generation++; messages.value = []; cursor.value = null; text.value = ''; pendingId = ''; pendingText = ''; sending.value = false; clearTimeout(timer); void loadMessages() }, { immediate: true })
 if (realtime.ready) void syncMessages()
+onActivated(() => { active.value = true; void conversationStore.refresh() })
+onDeactivated(() => { active.value = false; generation++; relationshipGeneration++; messages.value = []; clearTimeout(timer); sending.value = false })
 onBeforeUnmount(() => { unsubscribeRealtime(); generation++; relationshipGeneration++; clearTimeout(timer) })
 </script>
 
 <template>
-  <section class="page">
+  <section class="page messages-page">
     <header class="content-head">
       <div>
         <p class="eyebrow">
@@ -293,7 +299,7 @@ onBeforeUnmount(() => { unsubscribeRealtime(); generation++; relationshipGenerat
               </template>
             </TransitionGroup>
           </div><div class="quota">
-            <p>{{ current?.kind === 'DIRECT' ? current.remainingDirectMessages === null ? '互相关注期间可继续聊天' : `你还可发送 ${current?.remainingDirectMessages ?? 0} 条私信，额度不会因更换行程重置。` : '群聊发言资格以服务端实时校验为准。' }}</p><span
+            <p>{{ current?.kind === 'DIRECT' ? current.remainingDirectMessages === null ? '互相关注期间可继续聊天' : `关注前你还可以发送 ${current?.remainingDirectMessages ?? 0} 条私信。` : '群聊发言资格以服务端实时校验为准。' }}</p><span
               class="connection-pill"
               :class="ready ? 'is-ready' : connecting ? 'is-connecting' : 'is-error'"
               role="status"

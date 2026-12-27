@@ -29,6 +29,11 @@ export const useNotificationStore = defineStore('notifications', () => {
     return task
   }
 
+  function optimisticRead(count: number) {
+    generation++; inflight = null; lastFetchedAt = 0
+    if (unreadCount.value !== null) unreadCount.value = Math.max(0, unreadCount.value - count)
+  }
+
   function clear() {
     generation++
     inflight = null
@@ -36,5 +41,5 @@ export const useNotificationStore = defineStore('notifications', () => {
     unreadCount.value = null
   }
 
-  return { unreadCount, refresh, clear }
+  return { unreadCount, refresh, clear, optimisticRead }
 })

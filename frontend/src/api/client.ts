@@ -1,3 +1,4 @@
+import { invalidateCollection } from '../composables/collectionCache'
 import axios, { type InternalAxiosRequestConfig } from 'axios'
 
 export const apiClient = axios.create({
@@ -69,6 +70,16 @@ apiClient.interceptors.request.use(async (config: SessionRequestConfig) => {
 
 apiClient.interceptors.response.use(
   response => {
+    const method = response.config.method?.toLowerCase()
+    const path = response.config.url || ''
+    if (method && !['get', 'head', 'options'].includes(method)) {
+      if (/^\/(trips|trip-drafts|applications|participations)(?:\/|$)/.test(path)) {
+        for (const prefix of ['/trips', '/me/trips', '/trip-drafts', '/me/applications']) invalidateCollection(prefix)
+      }
+      if (/^\/me\/blocks(?:\/|$)/.test(path)) {
+        for (const prefix of ['/trips', '/me/trips', '/me/applications']) invalidateCollection(prefix)
+      }
+    }
     if (
       response.config.method === 'post'
       && ['/auth/login', '/auth/logout', '/auth/password/reset'].includes(response.config.url ?? '')

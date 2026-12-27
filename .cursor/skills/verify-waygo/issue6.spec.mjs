@@ -18,7 +18,8 @@ test('#11 notification list, unread filter, single read and bulk read persist af
   await expect(rows.first().locator('.unread')).toBeVisible()
 
   await rows.first().click()
-  await expect(owner.page).toHaveURL(/\/notifications$/)
+  await expect(owner.page).toHaveURL(/\/my-applications$/)
+  await expect.poll(async () => (await read(owner, '/notifications')).unreadCount).toBe(1)
   await owner.page.goto('/notifications')
   await expect(rows).toHaveCount(2)
   await expect(rows.first().locator('.unread')).toHaveCount(0)
@@ -28,6 +29,7 @@ test('#11 notification list, unread filter, single read and bulk read persist af
   await expect(rows).toHaveCount(1)
   await owner.page.getByRole('button', { name: '全部标为已读', exact: true }).click()
   await expect(rows).toHaveCount(0)
+  await expect(owner.page.getByRole('button', { name: '全部标为已读', exact: true })).toBeDisabled()
   await owner.page.reload()
   await expect(rows).toHaveCount(0)
 
@@ -40,5 +42,24 @@ test('#11 notification list, unread filter, single read and bulk read persist af
   const applicantRows = applicantA.page.locator('button.notification')
   await expect(applicantRows).toHaveCount(1)
   await expect(applicantRows.first()).toContainText('行程安排已更新')
-  await expect(applicantRows.first()).toContainText(trip.id)
+  await applicantRows.first().click()
+  await expect(applicantA.page).toHaveURL(new RegExp(`/trips/${trip.id}$`))
+})
+
+
+test('UX-12 notification read failure restores unread item without a full-page loader', async ({ actors }) => {
+  const owner = await actors.create('通知回滚发布者')
+  const applicant = await actors.create('通知回滚申请者')
+  const trip = await publish(owner, await actors.time())
+  await write(applicant, 'POST', `/trips/${trip.id}/applications`, {}, 201)
+  await owner.page.goto('/notifications')
+  await owner.page.getByRole('button', { name: '仅看未读', exact: true }).click()
+  await expect(owner.page.locator('button.notification')).toHaveCount(1)
+  await owner.page.route('**/api/v1/notifications/*/read', route => route.fulfill({ status: 503, contentType: 'application/json', body: '{"message":"暂时不可用"}' }))
+  await owner.page.locator('button.notification').click()
+  await expect(owner.page).toHaveURL(/\/my-applications$/)
+  await expect(owner.page.getByRole('status').filter({ hasText: '标记已读失败' })).toBeVisible()
+  await owner.page.goto('/notifications')
+  await owner.page.getByRole('button', { name: '仅看未读', exact: true }).click()
+  await expect(owner.page.locator('button.notification .unread')).toHaveCount(1)
 })

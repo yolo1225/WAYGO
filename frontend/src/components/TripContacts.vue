@@ -1,12 +1,13 @@
 <script setup lang="ts">
 import { useToast } from '../composables/useToast'
-import { ref, watch, onMounted, onBeforeUnmount } from 'vue'
+import { ref, watch, onMounted, onBeforeUnmount, onActivated, onDeactivated } from 'vue'
 import { apiClient } from '../api/client'
 import { apiError, useCollection } from '../composables/useCollection'
 import { useSessionStore } from '../stores/session'
 import { useRealtimeStore } from '../stores/realtime'
 import ConfirmDialog from './ConfirmDialog.vue'
 import FeedbackState from './FeedbackState.vue'
+let active = true
 const props=defineProps<{tripId:string}>()
 const session=useSessionStore(), realtime=useRealtimeStore()
 interface Member {userId:string;nickname?:string;role:string}
@@ -23,9 +24,12 @@ async function reveal(id:string){if(!realtime.ready){error.value='实时连接�
 function clearPrivate(){revealGeneration++;revealed.value=null;cardValue.value='';shareId.value='';action.value=null}
 function refreshPrivacy(){clearPrivate();members.items.value=[];requests.items.value=[];void members.load();void requests.load()}
 const unsubscribeRealtime = realtime.subscribe(frame => {
+  if (!active) return
   if (['connection.lost', 'connection.invalid'].includes(frame.type || '')) clearPrivate()
   if (['session.ready', 'session.refresh', 'notifications.changed'].includes(frame.type || '') || frame.type === 'conversation.changed' && !frame.conversationId) refreshPrivacy()
 })
+onDeactivated(() => { active = false; clearPrivate() })
+onActivated(() => { active = true })
 function visibilityChanged(){if(document.visibilityState==='hidden')clearPrivate()}
 onMounted(()=>document.addEventListener('visibilitychange',visibilityChanged))
 onBeforeUnmount(()=>{unsubscribeRealtime();clearPrivate();document.removeEventListener('visibilitychange',visibilityChanged)})

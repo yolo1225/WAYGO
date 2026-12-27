@@ -191,12 +191,12 @@
   background:#f5f7ff
 }
 
-.notification>div {
+.notification > .notice-content {
   flex:1;
   min-width:0
 }
 
-.notification p {
+.notification .notice-heading {
   display:flex;
   flex-wrap:wrap;
   justify-content:space-between;
@@ -303,3 +303,11 @@
   background:var(--waygo-surface-soft);
   font-size:14px
 }
+
+.notification-group { margin-block: 24px; }
+.notification-group > h2 { font-size: 15px; color: var(--waygo-muted); margin-bottom: 12px; }
+.notice-heading b { overflow-wrap: anywhere; }
+.symbol.notice-positive { color: #216441; background: #e5f3e9; }
+.symbol.notice-negative { color: #a63232; background: #fcebea; }
+.symbol.notice-neutral { color: var(--waygo-muted); background: #eef0f2; }
+.symbol.notice-report { color: #665098; background: #f0ebf8; }

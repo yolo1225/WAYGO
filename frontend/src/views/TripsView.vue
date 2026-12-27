@@ -1,5 +1,6 @@
 <script setup lang="ts">
-import { computed, onBeforeUnmount, ref, watch } from 'vue'
+import { usePageScroll } from '../composables/usePageScroll'
+import { computed, onActivated, onDeactivated, onBeforeUnmount, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { useCollection } from '../composables/useCollection'
 import type { Trip } from '../api/types'
@@ -8,6 +9,7 @@ import TripCard from '../components/TripCard.vue'
 import SlidePanel from '../components/SlidePanel.vue'
 import PlacePicker from '../components/PlacePicker.vue'
 import TripLoading from '../components/TripLoading.vue'
+usePageScroll()
 const route = useRoute()
 const router = useRouter()
 const origin = ref(String(route.query.origin || ''))
@@ -21,24 +23,28 @@ const validation = ref('')
 const desktopFiltersOpen = ref(false)
 const mobileFiltersOpen = ref(false)
 const clock = ref(Date.now())
-const dateTimer = setInterval(() => { clock.value = Date.now() }, 60000)
+let dateTimer: ReturnType<typeof setInterval> | undefined
+onActivated(() => { clock.value = Date.now(); dateTimer = setInterval(() => { clock.value = Date.now() }, 60000) })
+onDeactivated(() => { clearInterval(dateTimer); mobileFiltersOpen.value = false; desktopFiltersOpen.value = false })
 onBeforeUnmount(() => clearInterval(dateTimer))
 const datePresets = computed(() => ['今天', '明天', '后天'].map((label, offset) => ({
   label, value: new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Shanghai', year: 'numeric', month: '2-digit', day: '2-digit' }).format(new Date(clock.value + offset * 86400000)),
 })))
 function pickDate(value: string) { date.value = date.value === value ? '' : value; search() }
+const discoveryQuery = ref({ ...route.query })
+watch(() => route.fullPath, () => { if (route.path === '/trips') discoveryQuery.value = { ...route.query } }, { flush: 'sync' })
 const url = computed(() => {
-  const params = new URLSearchParams({ sort: 'DEPARTURE', minSeats: String(route.query.minSeats || '1') })
-  for (const key of ['origin', 'destination', 'travelMode']) if (typeof route.query[key] === 'string') params.set(key, route.query[key])
-  const day = String(route.query.date || '')
+  const params = new URLSearchParams({ sort: 'DEPARTURE', minSeats: String(discoveryQuery.value.minSeats || '1') })
+  for (const key of ['origin', 'destination', 'travelMode']) if (typeof discoveryQuery.value[key] === 'string') params.set(key, discoveryQuery.value[key])
+  const day = String(discoveryQuery.value.date || '')
   if (day) {
     params.set('date', day)
-    params.set('from', `${day}T${route.query.departureFrom || '00:00'}:00+08:00`)
-    params.set('to', `${day}T${route.query.departureTo || '23:59'}:59+08:00`)
+    params.set('from', `${day}T${discoveryQuery.value.departureFrom || '00:00'}:00+08:00`)
+    params.set('to', `${day}T${discoveryQuery.value.departureTo || '23:59'}:59+08:00`)
   }
   return '/trips?' + params
 })
-watch(() => route.query, query => {
+watch(discoveryQuery, query => {
   sessionStorage.setItem('waygo.trips.query', JSON.stringify(query))
   localStorage.setItem('waygo.trips.query', JSON.stringify(query))
   origin.value = String(query.origin || ''); destination.value = String(query.destination || '')
@@ -233,9 +239,9 @@ function clear() { origin.value = ''; destination.value = ''; date.value = ''; m
         class="loading-status"
         role="status"
       >
-        {{ !trips.length && loading ? '正在载入行程…' : '' }}
+        {{ !initialized && loading ? '正在载入行程…' : '' }}
       </p>
-      <TripLoading v-if="!trips.length && loading" />
+      <TripLoading v-if="!initialized && loading" />
       <FeedbackState
         v-else-if="!trips.length && (!initialized || error)"
         :loading="loading"

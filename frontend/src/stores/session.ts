@@ -34,6 +34,7 @@ export const useSessionStore = defineStore('session', () => {
   const account = ref<SignedInAccount | null>(null)
   const profile = ref<Profile | null>(null)
   const ready = ref(false)
+  const avatarRevision = ref(0)
   let generation = 0
 
   async function load() {
@@ -80,14 +81,21 @@ export const useSessionStore = defineStore('session', () => {
     account.value = { userId: data.userId, profileComplete: data.profileComplete }
   }
 
+  function updateAvatar(userId: string, avatarUrl: string) {
+    if (account.value?.userId !== userId || profile.value?.userId !== userId) return
+    profile.value = { ...profile.value, avatarUrl }
+    avatarRevision.value++
+  }
+
   function clear() {
     generation++
     account.value = null
     profile.value = null
+    avatarRevision.value = 0
     ready.value = true
     clearCsrfToken()
     clearWaygoStorage()
   }
 
-  return { account, profile, ready, load, refresh, login, logout, saveProfile, clear }
+  return { account, profile, ready, avatarRevision, load, refresh, login, logout, saveProfile, updateAvatar, clear }
 })

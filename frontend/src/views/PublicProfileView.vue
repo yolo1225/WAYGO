@@ -8,20 +8,37 @@ import BlockActions from '../components/BlockActions.vue'
 import FeedbackState from '../components/FeedbackState.vue'
 import { useSessionStore } from '../stores/session'
 import { profileReturnTarget } from '../router/profileReturn'
+import { useBlockStore } from '../stores/blocks'
 import { useRealtimeStore } from '../stores/realtime'
 const route = useRoute()
 const back = computed(() => profileReturnTarget(route.query.returnTo))
 const session = useSessionStore()
+const blocks = useBlockStore()
+const targetId = computed(() => String(route.params.userId || ''))
+const ownBlock = computed(() => blocks.userIds.includes(targetId.value))
+const unavailable = ref(false)
 const profile = ref<PublicProfile | null>(null), loading = ref(false), error = ref('')
 const following = ref(false), relationshipLoading = ref(false), relationshipReady = ref(false), followBusy = ref(false), followError = ref('')
 const genders: Record<string, string> = { MALE: '男', FEMALE: '女', NON_BINARY: '非二元', OTHER: '其他' }
 let generation = 0
 async function load() {
   const current = ++generation
-  profile.value = null; loading.value = true; error.value = ''
+  profile.value = null; loading.value = true; error.value = ''; unavailable.value = false
   following.value = false; relationshipReady.value = false; relationshipLoading.value = false; followBusy.value = false; followError.value = ''
-  try { const result = await apiClient.get<PublicProfile>(`/users/${encodeURIComponent(String(route.params.userId))}/profile`); if (current === generation) profile.value = result.data }
-  catch (reason) { if (current === generation) error.value = (reason as { response?: { status?: number } }).response?.status === 404 ? '这份资料当前不可见。' : apiError(reason) }
+  const target = targetId.value
+  try {
+    await blocks.refresh()
+    if (current !== generation) return
+    if (ownBlock.value) return
+    const result = await apiClient.get<PublicProfile>(`/users/${encodeURIComponent(target)}/profile`)
+    if (current === generation && !ownBlock.value) profile.value = result.data
+  } catch (reason) {
+    if (current === generation) {
+      const status = (reason as { response?: { status?: number } }).response?.status
+      if (status === 403 || status === 404) unavailable.value = true
+      else error.value = apiError(reason)
+    }
+  }
   finally { if (current === generation) loading.value = false }
   if (current === generation && profile.value && profile.value.userId !== session.account?.userId) await loadRelationship()
 }
@@ -47,14 +64,17 @@ async function toggleFollow() {
   } catch (reason) { if (current === generation) followError.value = apiError(reason) }
   finally { if (current === generation) followBusy.value = false }
 }
-watch(() => route.params.userId, load, { immediate: true })
+watch(() => route.params.userId, () => {
+  if (/^\/users\/\d+\/profile$/.test(route.path)) void load()
+  else generation++
+}, { immediate: true })
 const unsubscribeRealtime = useRealtimeStore().subscribe(frame => {
-  if (frame.type === 'conversation.changed' && !frame.conversationId || frame.type === 'session.refresh') void load()
+  if (/^\/users\/\d+\/profile$/.test(route.path) && (frame.type === 'conversation.changed' && !frame.conversationId || frame.type === 'session.refresh')) void load()
 })
 onBeforeUnmount(() => { unsubscribeRealtime(); generation++ })
 </script>
 <template>
-  <section class="page">
+  <section class="page public-profile-page">
     <RouterLink
       class="back"
       :to="back.to"
@@ -67,10 +87,11 @@ onBeforeUnmount(() => { unsubscribeRealtime(); generation++ })
           PUBLIC PROFILE
         </p><h1>公开资料</h1>
       </div><div
-        v-if="profile && profile.userId !== session.account?.userId"
+        v-if="(profile || ownBlock) && targetId !== session.account?.userId"
         class="profile-actions"
       >
         <button
+          v-if="profile && !ownBlock"
           type="button"
           class="button outline"
           :disabled="followBusy || relationshipLoading || !relationshipReady"
@@ -79,8 +100,8 @@ onBeforeUnmount(() => { unsubscribeRealtime(); generation++ })
           {{ relationshipLoading ? '加载中…' : followBusy ? '处理中…' : following ? '取消关注' : '关注' }}
         </button>
         <BlockActions
-          :key="profile.userId"
-          :user-id="profile.userId"
+          :key="targetId"
+          :user-id="targetId"
           @changed="load"
         />
       </div>
@@ -101,7 +122,24 @@ onBeforeUnmount(() => { unsubscribeRealtime(); generation++ })
       </button>
     </p>
     <FeedbackState
-      v-if="!profile"
+      v-if="ownBlock"
+      title="你已拉黑该用户"
+      description="拉黑期间双方的公开资料互相隐藏。可通过右上角“更多”解除拉黑。"
+    >
+      <RouterLink
+        class="button outline"
+        to="/profile/blocks"
+      >
+        管理黑名单
+      </RouterLink>
+    </FeedbackState>
+    <FeedbackState
+      v-else-if="unavailable && !loading"
+      title="这份资料当前不可见"
+      description="该用户的公开资料暂不可访问，你可以返回继续浏览。"
+    />
+    <FeedbackState
+      v-else-if="!profile"
       :loading="loading"
       :error="error"
       @retry="load"

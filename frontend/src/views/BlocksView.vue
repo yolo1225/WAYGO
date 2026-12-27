@@ -1,5 +1,6 @@
 <script setup lang="ts">
-import { ref } from 'vue'
+import { useToast } from '../composables/useToast'
+import { ref, watch } from 'vue'
 import { apiClient } from '../api/client'
 import { apiError, useCollection } from '../composables/useCollection'
 import { timeLabel } from '../api/types'
@@ -7,7 +8,7 @@ import FeedbackState from '../components/FeedbackState.vue'
 import ConfirmDialog from '../components/ConfirmDialog.vue'
 import { useBlockStore } from '../stores/blocks'
 const blocks = useBlockStore()
-interface Block { userId: string; blockedAt: string }
+interface Block { userId: string; nickname?: string | null; blockedAt: string }
 const { items, loading, error, nextCursor, load } = useCollection<Block>(() => '/me/blocks')
 const selected = ref<Block | null>(null), busy = ref(false), actionError = ref(''), status = ref('')
 async function unblock() {
@@ -21,6 +22,8 @@ async function unblock() {
   } catch (reason) { actionError.value = apiError(reason) }
   finally { busy.value = false }
 }
+const toast = useToast()
+watch(status, value => { if (value) toast.success(value) })
 </script>
 <template>
   <section class="page">
@@ -39,12 +42,6 @@ async function unblock() {
         </p>
       </div>
     </header>
-    <p
-      v-if="status"
-      role="status"
-    >
-      {{ status }}
-    </p>
     <FeedbackState
       v-if="error || !items.length"
       :loading="loading"
@@ -65,7 +62,7 @@ async function unblock() {
       class="surface applicant"
     >
       <div>
-        <h2>账号 #{{ item.userId }}</h2><p class="muted">
+        <h2>{{ item.nickname?.trim() || '昵称暂不可用' }}</h2><p class="muted">
           拉黑于 {{ timeLabel(item.blockedAt) }}
         </p>
       </div>

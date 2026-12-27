@@ -18,6 +18,12 @@ class BlockVisibilityIT extends Issue5IntegrationSupport {
       a.write("PUT", "/me/blocks/" + b.id, null).expect(204);
       var initial = a.get("/me/blocks").expect(200);
       assertThat(items(initial)).hasSize(1);
+      assertThat(initial.path("items").get(0).path("nickname").asText())
+          .isEqualTo("Issue5 " + b.id);
+      b.write("PATCH", "/me/profile", Map.of("nickname", "Updated blocked nickname")).expect(200);
+      assertThat(a.get("/me/blocks").expect(200).path("items").get(0).path("nickname").asText())
+          .isEqualTo("Updated blocked nickname");
+      a.get("/users/" + b.id + "/profile").error(404, "NOT_FOUND");
       String blockedAt = initial.path("items").get(0).path("blockedAt").asText();
       assertThat(blockedAt).isNotBlank();
       assertThat(items(b.get("/me/blocks").expect(200))).isEmpty();
@@ -33,7 +39,7 @@ class BlockVisibilityIT extends Issue5IntegrationSupport {
       assertThat(next.path("nextCursor").isNull()).isTrue();
       assertThat(next.path("items").get(0).properties())
           .extracting(Map.Entry::getKey)
-          .containsExactlyInAnyOrder("userId", "blockedAt");
+          .containsExactlyInAnyOrder("userId", "nickname", "blockedAt");
       b.get("/me/blocks?cursor=" + cursor).error(400, "VALIDATION_FAILED");
       a.get("/me/blocks?limit=0").error(400, "VALIDATION_FAILED");
       a.get("/me/blocks?limit=101").error(400, "VALIDATION_FAILED");

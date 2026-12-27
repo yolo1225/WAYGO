@@ -45,7 +45,7 @@ test('UX-10 profile and chat reuse the same blacklist snapshot', async ({ actors
   await a.page.getByRole('link', { name: '查看资料', exact: true }).click()
   await a.page.getByRole('button', { name: '更多', exact: true }).click()
   await expect(a.page.getByRole('button', { name: '拉黑', exact: true })).toBeEnabled()
-  await a.page.getByRole('link', { name: '← 返回会话', exact: true }).click()
+  await a.page.getByRole('link', { name: '返回会话', exact: true }).click()
   await expect(a.page.getByRole('button', { name: '更多', exact: true })).toBeVisible()
   expect(blockReads).toBe(0)
 })
@@ -77,25 +77,25 @@ test('#8 public profile returns to its entry page and rejects invalid return tar
   const detail = `/trips/${trip}?source=profile-return`
   await a.page.goto(detail)
   await a.page.getByRole('link', { name: '查看资料 →', exact: true }).click()
-  await expect(a.page.getByRole('link', { name: '← 返回行程详情', exact: true })).toBeVisible()
+  await expect(a.page.getByRole('link', { name: '返回行程详情', exact: true })).toBeVisible()
   await a.page.reload()
-  await a.page.getByRole('link', { name: '返回上一页', exact: true }).click()
+  await a.page.getByRole('link', { name: '返回行程详情', exact: true }).click()
   expect(new URL(a.page.url()).pathname + new URL(a.page.url()).search).toBe(detail)
   await a.page.getByRole('link', { name: '查看资料 →', exact: true }).click()
-  await a.page.getByRole('link', { name: '← 返回行程详情', exact: true }).click()
+  await a.page.getByRole('link', { name: '返回行程详情', exact: true }).click()
   expect(new URL(a.page.url()).pathname + new URL(a.page.url()).search).toBe(detail)
   const id = await consult(a, trip)
   await a.page.getByRole('link', { name: '查看资料', exact: true }).click()
-  await a.page.getByRole('link', { name: '← 返回会话', exact: true }).click()
+  await a.page.getByRole('link', { name: '返回会话', exact: true }).click()
   await expect(a.page).toHaveURL(new RegExp(`/messages/${id}$`))
   for (const returnTo of ['', 'https://example.com', '//example.com', '/trips/../login', '/users/1/profile', '/trips/1\\evil']) {
     await a.page.goto(`/users/${owner.id}/profile?returnTo=${encodeURIComponent(returnTo)}`)
-    await expect(a.page.getByRole('link', { name: '← 返回行程大厅', exact: true })).toHaveAttribute('href', '/trips')
-    await expect(a.page.getByRole('link', { name: '返回上一页', exact: true })).toHaveAttribute('href', '/trips')
+    await expect(a.page.getByRole('link', { name: '返回行程大厅', exact: true })).toHaveAttribute('href', '/trips')
+    await expect(a.page.getByRole('link', { name: '返回行程大厅', exact: true })).toHaveAttribute('href', '/trips')
   }
   await a.page.goto('/profile')
   await a.page.getByRole('link', { name: '查看公开资料 →', exact: true }).click()
-  await a.page.getByRole('link', { name: '← 返回我的资料', exact: true }).click()
+  await a.page.getByRole('link', { name: '返回我的资料', exact: true }).click()
   await expect(a.page).toHaveURL(/\/profile$/)
 })
 
@@ -372,4 +372,66 @@ test('#10 server clock controls expiry and the exact twenty-four-hour browser bo
   await a.page.reload()
   await ready(a)
   await expect(a.page.getByRole('button', { name: '发送', exact: true })).toBeDisabled()
+})
+
+
+test('UX-11 my-trips tabs isolate pending data and reuse fresh snapshots across navigation', async ({ actors }) => {
+  const owner = await actors.create('列表缓存发布者')
+  await publish(owner, await actors.time())
+  await owner.page.goto('/my-trips?tab=owner')
+  await expect(owner.page.locator('.mytrip-grid article').first()).toContainText('我发布的')
+  let release
+  const gate = new Promise(resolve => { release = resolve })
+  let memberReads = 0
+  await owner.page.route('**/api/v1/me/trips?*', async route => {
+    if (new URL(route.request().url()).searchParams.get('role') === 'MEMBER') { memberReads++; await gate }
+    await route.continue()
+  })
+  try {
+    await owner.page.getByRole('button', { name: '已加入', exact: true }).click()
+    await expect(owner.page.locator('.collection-loading')).toBeVisible()
+    await expect(owner.page.locator('.mytrip-grid article')).toHaveCount(0)
+  } finally { release() }
+  await expect(owner.page.getByRole('heading', { name: '暂无行程', exact: true })).toBeVisible()
+  await owner.page.getByRole('button', { name: '我发布的', exact: true }).click()
+  await expect(owner.page.locator('.mytrip-grid article').first()).toContainText('我发布的')
+  await owner.page.getByRole('button', { name: '已加入', exact: true }).click()
+  await expect(owner.page.getByRole('heading', { name: '暂无行程', exact: true })).toBeVisible()
+  const reads = memberReads
+  await owner.page.locator('.bottom-nav').getByRole('link', { name: '我的', exact: true }).click()
+  await owner.page.locator('.bottom-nav').getByRole('link', { name: '行程', exact: true }).click()
+  await expect(owner.page.getByRole('button', { name: '已加入', exact: true })).toHaveAttribute('aria-pressed', 'true')
+  await expect(owner.page.getByRole('heading', { name: '暂无行程', exact: true })).toBeVisible()
+  expect(memberReads).toBe(reads)
+})
+
+
+test('UX-18 avatar picker previews, persists and preserves unsaved profile fields', async ({ actors }) => {
+  const a = await actors.create('头像编辑者')
+  const file = { name: 'avatar.png', mimeType: 'image/png', buffer: Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+a/rkAAAAASUVORK5CYII=', 'base64') }
+  await a.page.goto('/profile/edit')
+  await a.page.getByLabel('昵称', { exact: true }).fill('尚未保存的新昵称')
+  const chooser = a.page.waitForEvent('filechooser')
+  await a.page.getByRole('button', { name: '更换头像', exact: true }).click()
+  await (await chooser).setFiles(file)
+  await expect(a.page.getByRole('status').filter({ hasText: '头像已更新' })).toBeVisible()
+  await expect(a.page.getByRole('img', { name: '当前头像', exact: true })).toBeVisible()
+  await expect.poll(() => a.page.getByRole('img', { name: '当前头像', exact: true }).evaluate(image => image.naturalWidth)).toBeGreaterThan(0)
+  await expect(a.page.getByLabel('昵称', { exact: true })).toHaveValue('尚未保存的新昵称')
+  expect((await read(a, '/me')).nickname).toBe('头像编辑者')
+  const savedSource = await a.page.getByRole('img', { name: '当前头像', exact: true }).getAttribute('src')
+  await a.page.route('**/api/v1/me/avatar', route => route.fulfill({ status: 503, contentType: 'application/json', body: '{"message":"上传暂不可用"}' }))
+  await a.page.getByLabel('选择头像图片', { exact: true }).setInputFiles(file)
+  await expect(a.page.getByRole('alert').filter({ hasText: '上传暂不可用' })).toBeVisible()
+  await expect(a.page.getByRole('img', { name: '当前头像', exact: true })).toHaveAttribute('src', savedSource)
+  await a.page.getByLabel('选择头像图片', { exact: true }).setInputFiles({ name: 'large.png', mimeType: 'image/png', buffer: Buffer.alloc(2 * 1024 * 1024 + 1) })
+  await expect(a.page.getByRole('alert').filter({ hasText: '不能超过 2 MiB' })).toBeVisible()
+  await a.page.getByLabel('选择头像图片', { exact: true }).setInputFiles({ name: 'note.txt', mimeType: 'text/plain', buffer: Buffer.from('test') })
+  await expect(a.page.getByRole('alert').filter({ hasText: '请选择 JPG 或 PNG' })).toBeVisible()
+  await a.page.getByRole('button', { name: '保存资料', exact: true }).click()
+  await expect(a.page).toHaveURL(/\/profile$/)
+  await expect(a.page.getByRole('img', { name: '当前头像', exact: true })).toBeVisible()
+  await a.page.reload()
+  await expect(a.page.getByRole('img', { name: '当前头像', exact: true })).toBeVisible()
+  expect((await read(a, '/me')).nickname).toBe('尚未保存的新昵称')
 })

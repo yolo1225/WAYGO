@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
+import { computed, onBeforeUnmount, onDeactivated, onMounted, ref, watch } from 'vue'
 import { apiClient } from '../api/client'
 import { apiError } from '../composables/useCollection'
 import { useSessionStore } from '../stores/session'
@@ -29,6 +29,7 @@ onBeforeUnmount(() => {
   document.removeEventListener('keydown', onKeydown)
   generation++
 })
+onDeactivated(() => { expanded.value = false; confirm.value = false })
 let generation = 0
 watch(() => props.userId, async () => {
   generation++

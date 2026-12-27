@@ -71,7 +71,7 @@ for (const width of [320, 390, 600, 768, 1024, 1440]) {
     expect(second.y).toBeGreaterThanOrEqual(first.y + first.height)
     if (width >= 1024) expect(first.width).toBeGreaterThan(900)
     else expect(first.width).toBeLessThanOrEqual(width - 32)
-    const stations = page.locator('.station-pair > label')
+    const stations = page.locator('.station-pair > .station-field')
     const origin = await stations.first().boundingBox(), destination = await stations.nth(1).boundingBox()
     if (width < 600) expect(destination.y).toBeGreaterThan(origin.y)
     else expect(Math.abs(origin.y - destination.y)).toBeLessThan(2)
@@ -119,7 +119,7 @@ test('mobile navigation, shared layout and form leave prompt', async ({ page }) 
   await page.getByLabel('出发地').fill('未保存的地点')
   await page.goto('/trips/new')
   await page.getByLabel('出发地', { exact: true }).fill('浙江大学紫金港校区南门')
-  await page.locator('.task-back').click()
+  await page.locator('.mobile-task-back').click()
   await expect(page.getByRole('dialog')).toBeVisible()
   await page.getByRole('button', { name: /放弃修改并离开/ }).click()
   await expect(page).toHaveURL(/\/my-trips$/)
@@ -204,3 +204,33 @@ test('contact exchange requires explicit consent and keeps failed submissions un
   await expect(page.getByRole('alert')).toContainText('暂时不可用')
   await expect(page.getByRole('status')).toHaveCount(0)
 })
+
+
+for (const width of [390, 1440]) {
+  test(`UX-16 page information hierarchy ${width}`, async ({ page }) => {
+    await page.setViewportSize({ width, height: 900 })
+    await fixtures(page)
+    for (const path of ['/trips/101', '/trips/new', '/users/11/profile', '/notifications', '/my-applications', '/profile/blocks', '/my-reports', '/profile/edit', '/messages/401']) {
+      await page.goto(path)
+      await expect(page.locator('main h1')).toHaveCount(1)
+      await expect(page.locator('.task-heading')).toHaveCount(0)
+      if (width < 600) {
+        await expect(page.locator('.mobile-task-back')).toBeVisible()
+        await expect(page.locator('.mobile-task-title')).toBeVisible()
+        await expect(page.locator('main > .page > .back')).not.toBeVisible()
+        await expect(page.locator('.bottom-nav')).toHaveCount(0)
+        if (path === '/messages/401') await expect(page.getByRole('link', { name: '查看通知', exact: true })).toBeHidden()
+      } else await expect(page.locator('.mobile-task-back')).toBeHidden()
+      await noOverflow(page)
+    }
+    await page.goto('/trips/101')
+    await expect(page.locator('.detail-title > .badge')).toHaveCount(1)
+    await expect(page.locator('.join-heading .badge')).toHaveCount(0)
+    await page.route('**/api/v1/trips/101', route => route.fulfill({ status: 404, json: {} }))
+    await page.reload()
+    await expect(page.getByRole('heading', { name: '这条行程当前不可见', exact: true })).toBeVisible()
+    await expect(page.locator('.feedback-state .button.primary')).toHaveCount(1)
+    await expect(page.getByRole('link', { name: '管理黑名单', exact: true })).toHaveCount(0)
+    await noOverflow(page)
+  })
+}

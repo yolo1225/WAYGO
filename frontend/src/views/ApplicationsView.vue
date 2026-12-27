@@ -1,15 +1,18 @@
 <script setup lang="ts">
+import { useLoadingAnnouncement } from '../composables/useLoadingAnnouncement'
 import { useToast } from '../composables/useToast'
 import { ref, watch } from 'vue'
 import { apiClient } from '../api/client'
 import { applicationStates, dateLabel } from '../api/types'
 import { apiError, useCollection } from '../composables/useCollection'
+import CollectionLoading from '../components/CollectionLoading.vue'
 import FeedbackState from '../components/FeedbackState.vue'
 import ConfirmDialog from '../components/ConfirmDialog.vue'
 interface Application {applicationId:string;tripId:string;status:string;closeReason?:string;endReason?:string;tripSummary?:{originText?:string;destinationText?:string;departureStart?:string;status?:string}}
 const reasonLabels: Record<string, string> = { USER_WITHDRAWAL: '你已主动撤回申请', TIME_CONFLICT: '因其他出行安排时间冲突，系统已自动撤回', BLOCKED: '申请已终止', CANCELLED: '行程已取消', EXPIRED: '行程已过期', LEFT: '已退出本次同行', CANCELLED_BY_OWNER: '行程已取消', EXPIRED_TRIP: '行程已结束' }
 const filter=ref(''), selected=ref<Application|null>(null),busy=ref(false),actionError=ref(''),status=ref('')
-const {items,loading,error,nextCursor,load}=useCollection<Application>(()=>`/me/applications?status=${filter.value}`)
+const {items,loading,refreshing,initialized,error,nextCursor,load}=useCollection<Application>(()=>`/me/applications?status=${filter.value}`)
+const loadingAnnouncement = useLoadingAnnouncement(() => loading.value && !initialized.value ? '正在加载列表' : refreshing.value ? '正在更新列表' : '')
 let key=''
 function confirm(item:Application){selected.value=item;key=crypto.randomUUID();actionError.value=''}
 async function withdraw(){if(!selected.value||busy.value)return;status.value='';busy.value=true;actionError.value='';try{await apiClient.post(`/applications/${selected.value.applicationId}/withdraw`,undefined,{headers:{'Idempotency-Key':key}});selected.value=null;status.value='申请已撤回。';await load()}catch(reason){actionError.value=apiError(reason,true)}finally{busy.value=false}}
@@ -26,7 +29,7 @@ watch(status, value => { if (value) toast.success(value) })
           查看申请进展和当次同行结果
         </p>
       </div><RouterLink
-        class="button outline"
+        class="button outline secondary-page-back"
         to="/my-trips"
       >
         我的行程
@@ -41,15 +44,33 @@ watch(status, value => { if (value) toast.success(value) })
       >
         {{ label }}
       </button>
-    </div><FeedbackState
-      v-if="loading && !items.length || error || !items.length"
-      :loading="loading"
+    </div><p
+      class="loading-status"
+      role="status"
+    >
+      {{ loadingAnnouncement }}
+    </p>
+    <CollectionLoading v-if="loading && !initialized" />
+    <FeedbackState
+      v-else-if="!items.length"
+      :loading="loading && !initialized"
       :error="error"
       title="暂无申请"
       description="在行程详情提交申请后，可以在这里跟踪进展。"
       @retry="load()"
-    /><div
-      v-else
+    /><p
+      v-else-if="error"
+      class="form-error"
+      role="alert"
+    >
+      {{ error }} <button
+        class="text-button"
+        @click="load()"
+      >
+        重试
+      </button>
+    </p><div
+      v-if="items.length"
       class="form-stack"
     >
       <article

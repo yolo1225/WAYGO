@@ -80,8 +80,8 @@ test('#15 handling shows audit timeline and both public state notifications with
   expect(notices.every(item => item.kind === 'REPORT_UPDATED')).toBe(true)
   expect(JSON.stringify(notices)).not.toContain('browser-internal')
   await reporter.page.goto('/notifications')
-  // Use the actual notification link, then assert the independent case page.
-  await reporter.page.getByRole('link', { name: `查看案件 #${reportId}`, exact: true }).first().click()
+  // The notification card opens the related report directly.
+  await reporter.page.locator('button.notification').filter({ hasText: '举报处理进度已更新' }).first().click()
   await expect(reporter.page.getByRole('heading', { name: `案件 #${reportId}`, exact: true })).toBeVisible()
   await expect(reporter.page.getByText('已完成公开核查', { exact: true })).toBeVisible()
   await expect(reporter.page.getByText(/browser-internal/)).toHaveCount(0)

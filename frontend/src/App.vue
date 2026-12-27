@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
-import { useRoute } from 'vue-router'
+import { useRoute, type LocationQuery } from 'vue-router'
 import { useSessionStore } from './stores/session'
 import { useNotificationStore } from './stores/notifications'
 import { useToast } from './composables/useToast'
@@ -8,6 +8,7 @@ import { profileReturnTarget } from './router/profileReturn'
 import { useConversationStore } from './stores/conversations'
 import { useRealtimeStore } from './stores/realtime'
 import { useIdentityStore } from './stores/identities'
+import { clearCollections, invalidateCollection } from './composables/collectionCache'
 import { useBlockStore } from './stores/blocks'
 
 const session = useSessionStore()
@@ -17,6 +18,11 @@ const realtime = useRealtimeStore()
 const identities = useIdentityStore()
 const blocks = useBlockStore()
 const unsubscribeRealtime = realtime.subscribe(frame => {
+  const type = frame.type || ''
+  if (['session.ready', 'session.refresh', 'notifications.changed', 'trips.changed', 'applications.changed'].includes(type) || type === 'conversation.changed' && !frame.conversationId) {
+    for (const prefix of ['/trips', '/me/trips', '/trip-drafts', '/me/applications']) invalidateCollection(prefix)
+  }
+  if (['session.ready', 'session.refresh', 'notifications.changed'].includes(type)) invalidateCollection('/notifications')
   if (frame.type === 'session.ready' || frame.type === 'session.refresh' || frame.type === 'conversation.changed' || frame.type === 'message.ack') void conversations.refresh(true)
   if (['session.ready', 'session.refresh', 'notifications.changed'].includes(frame.type || '')) void notifications.refresh(true)
   if (['session.ready', 'session.refresh'].includes(frame.type || '') || frame.type === 'conversation.changed' && !frame.conversationId) {
@@ -33,6 +39,9 @@ watch(() => toast.items.value.length, async count => {
   else if (!count) region.hidePopover()
 }, { flush: 'post' })
 const route = useRoute()
+const primaryQueries = ref<Record<string, LocationQuery>>({})
+watch(() => session.account?.userId, () => { clearCollections(); primaryQueries.value = {} }, { flush: 'sync' })
+function navigationTarget(path: string) { return { path, query: primaryQueries.value[path] || {} } }
 const keyboardOpen = ref(false)
 const transitionName = ref<'route-tab' | 'route-forward' | 'route-back'>('route-tab')
 const navigation = [
@@ -43,7 +52,7 @@ const navigation = [
 ]
 const isGuest = computed(() => Boolean(route.meta.guest) || route.path === '/profile/setup')
 const isConversation = computed(() => Boolean(route.params.conversationId))
-const isTask = computed(() => !isGuest.value && (/^\/trips\/.+/.test(route.path) || isConversation.value || route.path === '/profile/edit' || route.path.startsWith('/users/') || route.path === '/my-reports' && Boolean(route.query.targetId || route.query.reportId)))
+const isTask = computed(() => !isGuest.value && (/^\/trips\/.+/.test(route.path) || isConversation.value || ['/profile/edit', '/profile/blocks', '/my-applications', '/notifications', '/my-reports'].includes(route.path) || route.path.startsWith('/users/')))
 const section = computed(() => {
   if (route.path === '/notifications') return 'notifications'
   if (route.path.startsWith('/messages')) return 'messages'
@@ -59,9 +68,18 @@ const section = computed(() => {
   }
   return 'profile'
 })
+const taskTitle = computed(() => isConversation.value ? '会话' : String(route.meta.title || 'WAYGO'))
+const backLabel = computed(() => {
+  if (route.path.startsWith('/users/')) return profileReturnTarget(route.query.returnTo).label
+  if (isConversation.value) return '返回会话列表'
+  if (route.path.startsWith('/trips/') && route.path !== '/trips/new' && !route.path.endsWith('/edit')) return '返回行程大厅'
+  if (route.path === '/my-applications' || route.path.startsWith('/trips/')) return '返回我的行程'
+  return '返回个人资料'
+})
 const backTarget = computed(() => {
   if (route.path.startsWith('/users/')) return profileReturnTarget(route.query.returnTo).to
   if (isConversation.value) return '/messages'
+  if (route.path === '/my-applications') return navigationTarget('/my-trips')
   if (route.path === '/trips/new' || route.path.endsWith('/edit') && route.path.startsWith('/trips/')) return '/my-trips'
   if (route.path.startsWith('/trips/')) {
     try { return { path: '/trips', query: JSON.parse(sessionStorage.getItem('waygo.trips.query') || localStorage.getItem('waygo.trips.query') || '{}') } }
@@ -71,7 +89,8 @@ const backTarget = computed(() => {
 })
 function updateKeyboard() { keyboardOpen.value = Boolean(window.visualViewport && window.innerHeight - window.visualViewport.height > 150) }
 watch(() => route.fullPath, (toPath, fromPath) => {
-  if (session.account?.profileComplete) { void notifications.refresh(); void conversations.refresh() }
+  if (['/trips', '/my-trips'].includes(route.path)) primaryQueries.value[route.path] = { ...route.query }
+  if (session.account?.profileComplete && !realtime.ready) { void notifications.refresh(); void conversations.refresh() }
   if (!fromPath) return
   const taskPattern = /^\/(trips\/.+|messages\/.+|profile\/edit|users\/)/
   const toTask = taskPattern.test(toPath)
@@ -79,7 +98,7 @@ watch(() => route.fullPath, (toPath, fromPath) => {
   if (toTask && !fromTask) transitionName.value = 'route-forward'
   else if (!toTask && fromTask) transitionName.value = 'route-back'
   else transitionName.value = 'route-tab'
-})
+}, { immediate: true })
 watch(() => [session.account?.userId, session.account?.profileComplete], ([userId, complete]) => { notifications.clear(); if (userId && complete) { void notifications.refresh(); void conversations.refresh() } }, { immediate: true, flush: 'sync' })
 watch(() => [session.account?.userId, session.account?.profileComplete], () => {
   if (session.account?.profileComplete) realtime.start(session.account.userId)
@@ -105,7 +124,7 @@ onBeforeUnmount(() => { window.visualViewport?.removeEventListener('resize', upd
           class="icon-button mobile-task-back"
           :to="backTarget"
           :replace="route.path.startsWith('/users/')"
-          aria-label="返回上一页"
+          :aria-label="backLabel"
         >
           <van-icon
             name="arrow-left"
@@ -123,7 +142,7 @@ onBeforeUnmount(() => { window.visualViewport?.removeEventListener('resize', upd
         <span
           v-if="isTask"
           class="mobile-task-title"
-        >{{ route.meta.title }}</span>
+        >{{ taskTitle }}</span>
         <nav
           v-if="!isGuest"
           class="main-links"
@@ -132,9 +151,9 @@ onBeforeUnmount(() => { window.visualViewport?.removeEventListener('resize', upd
           <RouterLink
             v-for="item in navigation"
             :key="item.to"
-            :to="item.to"
+            :to="navigationTarget(item.to)"
             :class="{ selected: section === item.section }"
-            :aria-current="section === item.section ? 'page' : undefined"
+            :aria-current="route.path === item.to ? 'page' : section === item.section ? 'location' : undefined"
           >
             {{ item.label }}<span
               v-if="item.section === 'messages' && conversations.unreadCount"
@@ -174,10 +193,16 @@ onBeforeUnmount(() => { window.visualViewport?.removeEventListener('resize', upd
           :name="transitionName"
           mode="out-in"
         >
-          <component
-            :is="Component"
-            :key="viewRoute.matched[0]?.path || viewRoute.path"
-          />
+          <KeepAlive
+            :key="session.account?.userId || 'guest'"
+            :include="['TripsView', 'MyTripsView', 'MessagesView', 'ProfileView']"
+            :max="4"
+          >
+            <component
+              :is="Component"
+              :key="viewRoute.matched[0]?.path || viewRoute.path"
+            />
+          </KeepAlive>
         </Transition>
       </RouterView>
     </main>
@@ -189,9 +214,9 @@ onBeforeUnmount(() => { window.visualViewport?.removeEventListener('resize', upd
       <RouterLink
         v-for="item in navigation"
         :key="item.to"
-        :to="item.to"
+        :to="navigationTarget(item.to)"
         :class="{ selected: section === item.section }"
-        :aria-current="section === item.section ? 'page' : undefined"
+        :aria-current="route.path === item.to ? 'page' : section === item.section ? 'location' : undefined"
       >
         <span class="bottom-icon"><van-icon
           :name="item.icon"

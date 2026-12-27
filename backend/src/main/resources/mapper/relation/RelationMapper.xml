@@ -17,8 +17,8 @@
   <delete id="unblock">DELETE FROM user_block WHERE actor_id=#{actor} AND target_id=#{target}</delete>
   <insert id="recordBlock">INSERT INTO user_block_history(actor_id,target_id,action,created_at) VALUES(#{actor},#{target},#{action},UTC_TIMESTAMP(3))</insert>
   <select id="blocks" resultType="map">
-    SELECT b.target_id,b.created_at, (SELECT MAX(h.id) FROM user_block_history h WHERE h.actor_id=b.actor_id AND h.target_id=b.target_id AND h.action=1) AS id
-    FROM user_block b WHERE b.actor_id=#{actor}
+    SELECT b.target_id,p.nickname,b.created_at, (SELECT MAX(h.id) FROM user_block_history h WHERE h.actor_id=b.actor_id AND h.target_id=b.target_id AND h.action=1) AS id
+    FROM user_block b LEFT JOIN user_profile p ON p.user_id=b.target_id WHERE b.actor_id=#{actor}
     HAVING (#{before} IS NULL OR id&lt;#{before}) ORDER BY id DESC LIMIT #{limit}
   </select>
 </mapper>
